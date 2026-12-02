@@ -22,7 +22,7 @@
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
         }
-        h1 { font-size: 1.1rem; margin: 0 0 8px; letter-spacing: 0.5px; }
+        h1 { font-size: 1.1rem; margin: 0 0 8px; letter-spacing: 0.5px; color: #d4d4d4; }
         #status {
             font-size: 1rem;
             font-weight: 600;
@@ -32,6 +32,7 @@
             border-radius: 8px;
             min-height: 1.4em;
             transition: background 0.25s ease;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
         }
         #status.check { background: #8b2e2e; }
         #status.over { background: #2e5c3a; }
@@ -42,11 +43,12 @@
             grid-template-rows: repeat(8, 1fr);
             width: min(94vw, 94vh, 560px);
             height: min(94vw, 94vh, 560px);
-            border: 3px solid #000;
-            border-radius: 4px;
+            border: 4px solid #2c2c2c;
+            border-radius: 6px;
             overflow: hidden;
             position: relative;
             contain: layout paint style;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
         }
 
         .square {
@@ -54,34 +56,36 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: clamp(20px, 7.5vmin, 42px);
             cursor: pointer;
             user-select: none;
             transition: background-color 0.12s ease;
             will-change: background-color;
         }
+        /* Colores oficiales tipo Lichess/Chess.com */
         .light { background: #f0d9b5; }
         .dark  { background: #b58863; }
 
+        /* Resaltados */
         .square::before {
             content: "";
             position: absolute;
             inset: 0;
-            background: #7aa05a;
+            background: rgba(130, 151, 105, 0.7);
             opacity: 0;
             transition: opacity 0.12s ease;
             pointer-events: none;
             will-change: opacity;
         }
-        .square.selected::before { opacity: 0.55; }
-        .square.last-move::before { background: #e6c34a; opacity: 0.35; }
+        .square.selected::before { opacity: 1; }
+        .square.last-move::before { background: rgba(230, 195, 74, 0.5); opacity: 1; }
 
+        /* Puntos para movimientos legales */
         .square.legal-move::after {
             content: "";
             position: absolute;
-            width: 26%;
-            height: 26%;
-            background: rgba(0, 0, 0, 0.32);
+            width: 30%;
+            height: 30%;
+            background: rgba(0, 0, 0, 0.2);
             border-radius: 50%;
             transform: scale(0.6);
             opacity: 0;
@@ -94,50 +98,56 @@
             opacity: 1;
         }
 
+        /* Piezas usando imágenes SVG */
         .piece {
+            width: 90%;
+            height: 90%;
+            background-size: contain;
+            background-position: center;
+            background-repeat: no-repeat;
             position: relative;
             z-index: 2;
-            line-height: 1;
             will-change: transform;
             transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+            filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
         }
 
-        /* Pieza "voladora" que cruza el tablero. Va en una capa superior
-           y no interfiere con los clics (pointer-events: none). */
+        /* Pieza "voladora" */
         .flying-piece {
             position: fixed;
             z-index: 999;
-            display: flex;
-            align-items: center;
-            justify-content: center;
             pointer-events: none;
-            line-height: 1;
+            background-size: contain;
+            background-position: center;
+            background-repeat: no-repeat;
             will-change: transform, opacity;
-            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-                        opacity 0.12s ease;
+            transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+                        opacity 0.15s ease;
+            filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4));
         }
         .flying-piece.capturing { opacity: 0; }
 
         #fen {
-            font-size: 0.62rem;
+            font-size: 0.65rem;
             color: #888;
             word-break: break-all;
             max-width: 94vw;
-            margin-top: 8px;
+            margin-top: 10px;
             font-family: ui-monospace, monospace;
             text-align: center;
-            opacity: 0.8;
         }
 
         #reset {
-            margin-top: 10px;
-            padding: 9px 20px;
+            margin-top: 12px;
+            padding: 10px 24px;
             font-size: 0.95rem;
             border: none;
             border-radius: 8px;
             background: #4a7c59;
             color: white;
+            font-weight: bold;
             cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
             transition: transform 0.08s ease, background 0.15s ease;
         }
         #reset:active { transform: scale(0.96); background: #3a6147; }
@@ -164,31 +174,39 @@
         const fenEl = document.getElementById('fen');
         const resetBtn = document.getElementById('reset');
 
-        const SYMBOLS = {
-            'p': '♟', 'n': '♞', 'b': '♝', 'r': '♜', 'q': '♛', 'k': '♚',
-            'P': '♙', 'N': '♘', 'B': '♗', 'R': '♖', 'Q': '♕', 'K': '♔'
+        // Diccionario de URLs de las piezas SVG oficiales de Lichess (estilo cburnett)
+        const PIECE_URLS = {
+            'p': 'https://lichess1.org/assets/piece/cburnett/bP.svg',
+            'n': 'https://lichess1.org/assets/piece/cburnett/bN.svg',
+            'b': 'https://lichess1.org/assets/piece/cburnett/bB.svg',
+            'r': 'https://lichess1.org/assets/piece/cburnett/bR.svg',
+            'q': 'https://lichess1.org/assets/piece/cburnett/bQ.svg',
+            'k': 'https://lichess1.org/assets/piece/cburnett/bK.svg',
+            'P': 'https://lichess1.org/assets/piece/cburnett/wP.svg',
+            'N': 'https://lichess1.org/assets/piece/cburnett/wN.svg',
+            'B': 'https://lichess1.org/assets/piece/cburnett/wB.svg',
+            'R': 'https://lichess1.org/assets/piece/cburnett/wR.svg',
+            'Q': 'https://lichess1.org/assets/piece/cburnett/wQ.svg',
+            'K': 'https://lichess1.org/assets/piece/cburnett/wK.svg'
         };
 
-        // ---- Estado visual ----
         let selected = null;
         let legalTargets = new Set();
         let lastMove = null;
         const squareEls = new Map();
         const pieceEls = new Map();
-        let animating = false; // bloquea clics durante la animación
+        let animating = false;
 
-        // ---- Audio (sin archivos, generado en tiempo real) ----
+        // ---- Audio ----
         let audioCtx = null;
         function getAudio() {
             if (!audioCtx) {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 if (AC) audioCtx = new AC();
             }
-            // Algunos navegadores requieren reanudar tras un gesto
             if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
             return audioCtx;
         }
-        // Un "click" corto con envolvente para que no suene agresivo
         function playTone({ freq = 440, dur = 0.08, type = 'sine', vol = 0.15, slideTo = null } = {}) {
             const ctx = getAudio();
             if (!ctx) return;
@@ -215,10 +233,8 @@
             }
         };
 
-        // ---- Utilidades ----
         const idFromRC = (r, c) => `${String.fromCharCode(97 + c)}${8 - r}`;
 
-        // ---- Construcción inicial ----
         function buildBoard() {
             const frag = document.createDocumentFragment();
             for (let r = 0; r < 8; r++) {
@@ -235,7 +251,6 @@
             boardEl.appendChild(frag);
         }
 
-        // ---- Render incremental ----
         let rafId = null;
         function scheduleRender() {
             if (rafId !== null) return;
@@ -252,28 +267,35 @@
                 for (let c = 0; c < 8; c++) {
                     const piece = board[r][c];
                     if (!piece) continue;
-                    const symbol = SYMBOLS[piece.color === 'w' ? piece.type.toUpperCase() : piece.type];
-                    nextPieces.set(idFromRC(r, c), symbol);
+                    const symbolKey = piece.color === 'w' ? piece.type.toUpperCase() : piece.type;
+                    nextPieces.set(idFromRC(r, c), symbolKey);
                 }
             }
 
+            // Remover piezas que ya no están
             for (const [id, el] of pieceEls) {
                 if (!nextPieces.has(id)) {
                     el.remove();
                     pieceEls.delete(id);
                 }
             }
-            for (const [id, symbol] of nextPieces) {
+
+            // Añadir o actualizar piezas
+            for (const [id, symbolKey] of nextPieces) {
                 let el = pieceEls.get(id);
                 if (!el) {
-                    el = document.createElement('span');
+                    el = document.createElement('div');
                     el.className = 'piece';
                     squareEls.get(id).appendChild(el);
                     pieceEls.set(id, el);
                 }
-                if (el.textContent !== symbol) el.textContent = symbol;
+                const bgUrl = `url('${PIECE_URLS[symbolKey]}')`;
+                if (el.style.backgroundImage !== bgUrl) {
+                    el.style.backgroundImage = bgUrl;
+                }
             }
 
+            // Resaltados
             for (const [id, el] of squareEls) {
                 const isSel = id === selected;
                 const isLegal = legalTargets.has(id);
@@ -288,9 +310,7 @@
             fenEl.textContent = game.fen();
         }
 
-        // ---- Animación de la pieza al moverse ----
-        // Crea una pieza "voladora" que va del centro de la casilla origen al centro de la destino.
-        function animateMove(fromId, toId, symbol, isCapture) {
+        function animateMove(fromId, toId, symbolKey, isCapture) {
             return new Promise(resolve => {
                 const fromEl = squareEls.get(fromId);
                 const toEl = squareEls.get(toId);
@@ -301,20 +321,17 @@
 
                 const flyer = document.createElement('div');
                 flyer.className = 'flying-piece';
-                flyer.textContent = symbol;
-                // Tamaño = tamaño de la casilla para que la fuente coincida
-                flyer.style.width = `${fromRect.width}px`;
-                flyer.style.height = `${fromRect.height}px`;
-                flyer.style.fontSize = getComputedStyle(fromEl).fontSize;
-                flyer.style.left = `${fromRect.left}px`;
-                flyer.style.top = `${fromRect.top}px`;
+                flyer.style.width = `${fromRect.width * 0.9}px`;
+                flyer.style.height = `${fromRect.height * 0.9}px`;
+                flyer.style.backgroundImage = `url('${PIECE_URLS[symbolKey]}')`;
+                flyer.style.left = `${fromRect.left + (fromRect.width * 0.05)}px`;
+                flyer.style.top = `${fromRect.top + (fromRect.height * 0.05)}px`;
 
                 document.body.appendChild(flyer);
 
                 const dx = toRect.left - fromRect.left;
                 const dy = toRect.top - fromRect.top;
 
-                // Forzar un frame para que el navegador registre el estado inicial
                 requestAnimationFrame(() => {
                     requestAnimationFrame(() => {
                         flyer.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -330,17 +347,14 @@
                     resolve();
                 };
                 flyer.addEventListener('transitionend', finish, { once: true });
-                // Respaldo por si transitionend no dispara (reduced-motion, etc.)
                 setTimeout(finish, 250);
             });
         }
 
-        // ---- Interacción ----
         async function onSquareClick(square) {
             if (animating) return;
 
             if (selected) {
-                // Detectamos captura ANTES de mover
                 const targetPiece = game.get(square);
                 const isCapture = !!targetPiece;
 
@@ -348,37 +362,31 @@
                 let result = null;
                 try {
                     result = game.move(move);
-                } catch (_) { /* ilegal */ }
+                } catch (_) { }
 
                 if (result) {
-                    // Pintamos ya el estado lógico (para que la siguiente jugada sea válida)
                     lastMove = { from: result.from, to: result.to };
-                    const movedSymbol = SYMBOLS[
-                        result.piece === result.piece.toLowerCase()
-                            ? result.piece
-                            : result.piece.toUpperCase()
-                    ];
+                    
+                    const symbolKey = result.piece === result.piece.toLowerCase() 
+                        ? result.piece 
+                        : result.piece.toUpperCase();
+                    
                     const fromId = result.from;
                     const toId = result.to;
 
                     selected = null;
                     legalTargets.clear();
 
-                    // Sonido y animación en paralelo
                     if (isCapture) sfx.capture(); else sfx.move();
                     if (game.isCheckmate()) sfx.checkmate();
                     else if (game.inCheck()) sfx.check();
 
                     animating = true;
-
-                    // Ocultamos la pieza "real" del destino mientras vuela
                     const destEl = pieceEls.get(toId);
                     if (destEl) destEl.style.opacity = '0';
 
-                    // Renderizamos el estado (sin la pieza origen, ya sin la capturada)
                     render();
-
-                    await animateMove(fromId, toId, movedSymbol, isCapture);
+                    await animateMove(fromId, toId, symbolKey, isCapture);
 
                     if (destEl) destEl.style.opacity = '';
                     animating = false;
@@ -387,7 +395,6 @@
                 }
             }
 
-            // Selección
             const piece = game.get(square);
             if (piece && piece.color === game.turn()) {
                 selected = square;
@@ -427,9 +434,7 @@
             selected = null;
             legalTargets.clear();
             lastMove = null;
-            // Limpiar piezas voladoras residuales
             document.querySelectorAll('.flying-piece').forEach(el => el.remove());
-            // Reconstruir piezas visuales desde cero
             for (const el of pieceEls.values()) el.remove();
             pieceEls.clear();
             render();
