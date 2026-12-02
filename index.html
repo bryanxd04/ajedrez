@@ -119,7 +119,7 @@
         .square.selected::before { opacity: 1; }
         .square.last-move::before { background: rgba(230, 195, 74, 0.5); opacity: 1; }
         /* Resaltado de pista */
-        .square.hint::before { background: rgba(0, 150, 255, 0.6); opacity: 1; }
+        .square.hint::before { background: rgba(0, 150, 255, 0.8); opacity: 1; }
 
         .square.legal-move::after {
             content: "";
@@ -211,7 +211,6 @@
     <script type="module">
         import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
 
-        // --- VARIABLES GLOBALES ---
         let game = new Chess();
         let boardEl = document.getElementById('board');
         let statusEl = document.getElementById('status');
@@ -239,51 +238,64 @@
         const pieceEls = new Map();
         let animating = false;
         
-        let gameMode = '2p'; // '2p', 'beginner', 'novice', 'expert', 'competitive'
-        let botColor = 'b'; // El bot siempre juega con negras para este ejemplo
+        let gameMode = '2p'; 
+        let botColor = 'b';
         let isBotTurn = false;
 
-        // --- LÓGICA DE STOCKFISH (BOT) ---
-        let stockfish = null;
-        let stockfishReady = false;
+        // --- LÓGICA DE STOCKFISH (BOT Y PISTA) ---
+        let botWorker = null;
+        let hintWorker = null;
 
-        function initStockfish() {
-            if (stockfish) return;
-            // Usamos una versión en hilo único (single thread) para que funcione en Vercel sin problemas de COOP/COEP
-            stockfish = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
-            
-            stockfish.onmessage = function(event) {
-                const line = event.data;
-                
-                // Cuando el motor responde con el mejor movimiento
-                if (line.startsWith('bestmove')) {
-                    const bestMove = line.split(' ')[1];
-                    if (bestMove && bestMove !== '(none)') {
-                        makeMove(bestMove.substring(0, 2), bestMove.substring(2, 4));
-                    }
-                }
-            };
-            
-            stockfish.postMessage('uci');
-            stockfish.postMessage('isready');
-            stockfishReady = true;
+        function initWorkers() {
+            if (!botWorker) {
+                botWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
+                botWorker.postMessage('uci');
+            }
+            if (!hintWorker) {
+                hintWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
+                hintWorker.postMessage('uci');
+            }
         }
 
-        function getBotMove() {
-            if (!stockfishReady) initStockfish();
+        // Función genérica para pedirle un movimiento a un worker
+        function askEngine(worker, fen, depth) {
+            return new Promise((resolve) => {
+                worker.onmessage = function(event) {
+                    const line = event.data;
+                    if (line.startsWith('bestmove')) {
+                        const move = line.split(' ')[1];
+                        resolve(move);
+                    }
+                };
+                worker.postMessage(`position fen ${fen}`);
+                worker.postMessage(`go depth ${depth}`);
+            });
+        }
+
+        async function getBotMove() {
+            if (!botWorker) initWorkers();
             
+            // Profundidades ajustadas para que sea RÁPIDO
             let depth = 1;
             if (gameMode === 'beginner') depth = 1;
-            if (gameMode === 'novice') depth = 3;
-            if (gameMode === 'expert') depth = 7;
-            if (gameMode === 'competitive') depth = 12;
+            if (gameMode === 'novice') depth = 2;
+            if (gameMode === 'expert') depth = 4; // Antes era 7
+            if (gameMode === 'competitive') depth = 6; // Antes era 12
 
             isBotTurn = true;
             boardEl.classList.add('thinking');
-            statusEl.textContent = 'El bot está pensando...';
+            statusEl.textContent = 'El bot piensa...';
             
-            stockfish.postMessage(`position fen ${game.fen()}`);
-            stockfish.postMessage(`go depth ${depth}`);
+            const bestMove = await askEngine(botWorker, game.fen(), depth);
+            
+            if (bestMove && bestMove !== '(none)') {
+                await makeMove(bestMove.substring(0, 2), bestMove.substring(2, 4));
+            } else {
+                // En caso de que el bot no encuentre movimiento (raro), desbloqueamos
+                isBotTurn = false;
+                boardEl.classList.remove('thinking');
+                scheduleRender();
+            }
         }
 
         // --- AUDIO ---
@@ -447,55 +459,51 @@
             legalTargets.clear();
             lastMove = null;
             isBotTurn = false;
+            animating = false;
             boardEl.classList.remove('thinking');
             document.getElementById('menu-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
             buildBoard();
             
-            // Si el modo es contra bot, inicializar
             if (gameMode !== '2p') {
-                initStockfish();
+                initWorkers();
             }
         };
 
         document.getElementById('back-btn').addEventListener('click', () => {
             document.getElementById('game-screen').classList.remove('active');
             document.getElementById('menu-screen').classList.add('active');
+            isBotTurn = false; // Cancelar si el bot estaba pensando
         });
 
         document.getElementById('reset-btn').addEventListener('click', () => {
             if (animating) return;
-            window.startGame(gameMode); // Reinicia en el mismo modo
+            window.startGame(gameMode);
         });
 
-        document.getElementById('hint-btn').addEventListener('click', () => {
+        document.getElementById('hint-btn').addEventListener('click', async () => {
             if (game.isGameOver() || isBotTurn || animating) return;
             
-            // Usar Stockfish para dar una pista al jugador humano
-            if (!stockfishReady) initStockfish();
+            if (!hintWorker) initWorkers();
             
-            stockfish.onmessage = function(event) {
-                const line = event.data;
-                if (line.startsWith('bestmove')) {
-                    const bestMove = line.split(' ')[1];
-                    if (bestMove && bestMove !== '(none)') {
-                        const fromSq = bestMove.substring(0, 2);
-                        const toSq = bestMove.substring(2, 4);
-                        
-                        // Resaltar visualmente la pista
-                        squareEls.get(fromSq)?.classList.add('hint');
-                        squareEls.get(toSq)?.classList.add('hint');
-                        
-                        // Quitar el resaltado después de 2 segundos
-                        setTimeout(() => {
-                            squareEls.get(fromSq)?.classList.remove('hint');
-                            squareEls.get(toSq)?.classList.remove('hint');
-                        }, 2000);
-                    }
-                }
-            };
-            stockfish.postMessage(`position fen ${game.fen()}`);
-            stockfish.postMessage(`go depth 15`); // Pista de nivel alto
+            statusEl.textContent = 'Buscando pista...';
+            
+            // Profundidad 8 para pistas rápidas pero buenas
+            const bestMove = await askEngine(hintWorker, game.fen(), 8);
+            
+            if (bestMove && bestMove !== '(none)') {
+                const fromSq = bestMove.substring(0, 2);
+                const toSq = bestMove.substring(2, 4);
+                
+                squareEls.get(fromSq)?.classList.add('hint');
+                squareEls.get(toSq)?.classList.add('hint');
+                
+                setTimeout(() => {
+                    squareEls.get(fromSq)?.classList.remove('hint');
+                    squareEls.get(toSq)?.classList.remove('hint');
+                }, 2000);
+            }
+            updateStatus(); // Restaurar texto
         });
 
         async function makeMove(from, to) {
@@ -534,19 +542,21 @@
                 animating = false;
                 scheduleRender();
 
-                // Lógica del Bot después de que el humano mueva
+                // Si es turno del bot, que piense
                 if (gameMode !== '2p' && !game.isGameOver() && game.turn() === botColor) {
-                    setTimeout(getBotMove, 300); // Pequeña pausa para que parezca natural
+                    // Pequeño delay para que el humano vea su movimiento antes de que el bot responda
+                    setTimeout(() => getBotMove(), 200);
                 } else {
                     isBotTurn = false;
                     boardEl.classList.remove('thinking');
+                    updateStatus();
                 }
             }
         }
 
         async function onSquareClick(square) {
             if (animating || isBotTurn) return;
-            if (gameMode !== '2p' && game.turn() === botColor) return; // Evitar que el humano mueva por el bot
+            if (gameMode !== '2p' && game.turn() === botColor) return;
 
             if (selected) {
                 await makeMove(selected, square);
@@ -577,7 +587,7 @@
                 }
             } else {
                 if (isBotTurn) {
-                    statusEl.textContent = 'El bot está pensando...';
+                    statusEl.textContent = 'El bot piensa...';
                 } else {
                     statusEl.textContent = `Turno: ${game.turn() === 'w' ? 'Blancas' : 'Negras'}`;
                     if (game.inCheck()) {
@@ -588,7 +598,7 @@
             }
         }
 
-        // Iniciar en el menú
+        // Iniciar
         buildBoard();
     </script>
 </body>
