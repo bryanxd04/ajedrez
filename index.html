@@ -235,11 +235,8 @@
         let gameMode = '2p'; 
         let botColor = 'b';
         let isBotTurn = false;
-        
-        // Flag para cancelar al bot si reiniciamos o salimos
         let gameId = 0; 
 
-        // --- LÓGICA DE STOCKFISH (BOT Y PISTA) ---
         let botWorker = null;
         let hintWorker = null;
 
@@ -254,49 +251,61 @@
             }
         }
 
-        // Función para pedir movimiento basado en TIEMPO (mucho más rápido y predecible)
-        function askEngineTime(worker, fen, timeMs) {
-            return new Promise((resolve) => {
-                const listener = function(event) {
-                    const line = event.data;
-                    if (line.startsWith('bestmove')) {
-                        worker.removeEventListener('message', listener);
-                        resolve(line.split(' ')[1]);
-                    }
-                };
-                worker.addEventListener('message', listener);
-                worker.postMessage(`position fen ${fen}`);
-                // Le decimos que piense un máximo de X milisegundos
-                worker.postMessage(`go movetime ${timeMs}`);
-            });
-        }
-
+        // --- EL TRUCO PARA QUE EL BOT SEA INSTANTÁNEO ---
         async function getBotMove(currentGameId) {
             if (!botWorker) initWorkers();
             
-            // Tiempos de pensamiento en milisegundos (50ms a 800ms)
-            let timeMs = 50;
-            if (gameMode === 'beginner') timeMs = 50;
-            if (gameMode === 'novice') timeMs = 200;
-            if (gameMode === 'expert') timeMs = 500;
-            if (gameMode === 'competitive') timeMs = 800;
-
             isBotTurn = true;
             boardEl.classList.add('thinking');
             statusEl.textContent = 'El bot piensa...';
-            
-            const bestMove = await askEngineTime(botWorker, game.fen(), timeMs);
-            
-            // Si el jugador reinició o salió mientras el bot pensaba, ignoramos el resultado
-            if (currentGameId !== gameId) return;
-            
-            if (bestMove && bestMove !== '(none)') {
-                await makeMove(bestMove.substring(0, 2), bestMove.substring(2, 4));
-            } else {
+
+            // 1. Obtenemos todas las jugadas legales como "Plan B" (Instantáneo)
+            const legalMoves = game.moves({ verbose: true });
+            if (legalMoves.length === 0) {
                 isBotTurn = false;
                 boardEl.classList.remove('thinking');
-                scheduleRender();
+                return;
             }
+            const randomMove = legalMoves[Math.floor(Math.random() * legalMoves.length)];
+
+            // 2. Intentamos usar Stockfish, pero con un límite de 150ms. 
+            // Si no responde en ese tiempo, usamos la jugada aleatoria.
+            let timeMs = 150; 
+            if (gameMode === 'expert') timeMs = 300;
+            if (gameMode === 'competitive') timeMs = 500;
+
+            const bestMoveStr = await new Promise((resolve) => {
+                const timeout = setTimeout(() => {
+                    botWorker.removeEventListener('message', listener);
+                    resolve(null); // Timeout: usaremos la aleatoria
+                }, timeMs + 50); // Margen de 50ms extra
+
+                const listener = function(event) {
+                    const line = event.data;
+                    if (line.startsWith('bestmove')) {
+                        clearTimeout(timeout);
+                        botWorker.removeEventListener('message', listener);
+                        resolve(line.split(' ')[1]);
+                    }
+                };
+                
+                botWorker.addEventListener('message', listener);
+                botWorker.postMessage(`position fen ${game.fen()}`);
+                botWorker.postMessage(`go movetime ${timeMs}`);
+            });
+
+            // Si el juego cambió mientras pensaba, cancelamos
+            if (currentGameId !== gameId) return;
+
+            // 3. Ejecutamos el movimiento (el de Stockfish si llegó, o el aleatorio)
+            let moveToMake = randomMove;
+            if (bestMoveStr && bestMoveStr !== '(none)') {
+                const from = bestMoveStr.substring(0, 2);
+                const to = bestMoveStr.substring(2, 4);
+                moveToMake = { from, to };
+            }
+
+            await makeMove(moveToMake.from, moveToMake.to);
         }
 
         // --- AUDIO ---
@@ -454,7 +463,7 @@
 
         // --- CONTROL DE LA PARTIDA ---
         window.startGame = function(mode) {
-            gameId++; // Invalida cualquier pensamiento pendiente del bot
+            gameId++; 
             gameMode = mode;
             game.reset();
             selected = null;
@@ -473,7 +482,7 @@
         };
 
         document.getElementById('back-btn').addEventListener('click', () => {
-            gameId++; // Invalida el bot
+            gameId++; 
             document.getElementById('game-screen').classList.remove('active');
             document.getElementById('menu-screen').classList.add('active');
             isBotTurn = false;
@@ -492,12 +501,40 @@
             
             statusEl.textContent = 'Buscando pista...';
             
-            // Pista rápida: 300ms
-            const bestMove = await askEngineTime(hintWorker, game.fen(), 300);
-            
-            if (bestMove && bestMove !== '(none)') {
-                const fromSq = bestMove.substring(0, 2);
-                const toSq = bestMove.substring(2, 4);
+            // Usamos el mismo sistema de tiempo límite para la pista
+            const bestMoveStr = await new Promise((resolve) => {
+                const timeout = setTimeout(() => {
+                    hintWorker.removeEventListener('message', listener);
+                    resolve(null);
+                }, 400); 
+
+                const listener = function(event) {
+                    const line = event.data;
+                    if (line.startsWith('bestmove')) {
+                        clearTimeout(timeout);
+                        hintWorker.removeEventListener('message', listener);
+                        resolve(line.split(' ')[1]);
+                    }
+                };
+                
+                hintWorker.addEventListener('message', listener);
+                hintWorker.postMessage(`position fen ${game.fen()}`);
+                hintWorker.postMessage(`go movetime 300`);
+            });
+
+            // Si falló el motor, elegimos una al azar para mostrar
+            let finalMove = bestMoveStr;
+            if (!finalMove || finalMove === '(none)') {
+                const moves = game.moves({ verbose: true });
+                if (moves.length > 0) {
+                    const r = moves[Math.floor(Math.random() * moves.length)];
+                    finalMove = r.from + r.to;
+                }
+            }
+
+            if (finalMove && finalMove !== '(none)') {
+                const fromSq = finalMove.substring(0, 2);
+                const toSq = finalMove.substring(2, 4);
                 
                 squareEls.get(fromSq)?.classList.add('hint');
                 squareEls.get(toSq)?.classList.add('hint');
@@ -507,7 +544,7 @@
                     squareEls.get(toSq)?.classList.remove('hint');
                 }, 2000);
             }
-            updateStatus(); // Restaurar texto
+            updateStatus();
         });
 
         async function makeMove(from, to) {
@@ -546,10 +583,10 @@
                 animating = false;
                 scheduleRender();
 
-                // Si es turno del bot, que piense
+                // Turno del bot
                 if (gameMode !== '2p' && !game.isGameOver() && game.turn() === botColor) {
-                    // Delay muy corto (100ms) para que se sienta natural pero inmediato
-                    setTimeout(() => getBotMove(gameId), 100);
+                    // Al reducir el delay a 50ms, el bot siente que responde inmediatamente
+                    setTimeout(() => getBotMove(gameId), 50);
                 } else {
                     isBotTurn = false;
                     boardEl.classList.remove('thinking');
