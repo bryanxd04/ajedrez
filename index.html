@@ -85,7 +85,10 @@
             text-align: center;
             font-size: 1rem;
             margin-bottom: 10px;
+            outline: none;
         }
+        input:focus { border-color: #4a7c59; }
+        
         .wifi-bar {
             display: flex;
             gap: 3px;
@@ -187,19 +190,46 @@
         }
         .flying-piece.capturing { opacity: 0; }
 
-        .controls { display: flex; gap: 10px; margin-top: 15px; width: 100%; justify-content: center; }
+        .controls { display: flex; gap: 10px; margin-top: 15px; width: 100%; justify-content: center; flex-wrap: wrap; }
         .action-btn {
             padding: 10px 20px; border: none; border-radius: 8px; font-size: 0.9rem; font-weight: bold;
             cursor: pointer; background: #2e2e2e; color: #fff; transition: transform 0.1s, background 0.2s;
         }
         .action-btn:active { transform: scale(0.96); }
         .action-btn.hint-btn { background: #0077b6; }
+        .action-btn.chat-btn { background: #d97706; display: none; }
         .action-btn.back-btn { background: #8b2e2e; }
 
         #fen {
             font-size: 0.6rem; color: #555; word-break: break-all;
             max-width: 94vw; margin-top: 10px; font-family: ui-monospace, monospace; text-align: center;
         }
+
+        /* --- CHAT MODAL --- */
+        #chat-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8); display: none; justify-content: center; align-items: center; z-index: 1000;
+        }
+        #chat-modal.active { display: flex; }
+        .chat-container {
+            background: #2e2e2e; width: 90%; max-width: 400px; height: 60vh; border-radius: 12px;
+            display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+        }
+        .chat-header {
+            padding: 15px; background: #1e1e1e; display: flex; justify-content: space-between; align-items: center; font-weight: bold;
+        }
+        .chat-close { background: none; border: none; color: #fff; font-size: 1.2rem; cursor: pointer; }
+        #chat-messages {
+            flex-grow: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+        }
+        .msg { max-width: 80%; padding: 8px 12px; border-radius: 8px; font-size: 0.9rem; word-wrap: break-word; }
+        .msg.me { background: #4a7c59; color: #fff; align-self: flex-end; border-bottom-right-radius: 0; }
+        .msg.them { background: #444; color: #fff; align-self: flex-start; border-bottom-left-radius: 0; }
+        .chat-input-area {
+            display: flex; padding: 10px; background: #1e1e1e; gap: 10px;
+        }
+        #chat-input { margin-bottom: 0; flex-grow: 1; text-align: left; padding: 10px; }
+        #chat-send { padding: 0 20px; border: none; border-radius: 8px; background: #4a7c59; color: #fff; font-weight: bold; cursor: pointer; }
     </style>
 </head>
 <body>
@@ -244,13 +274,29 @@
         
         <div class="controls">
             <button class="action-btn hint-btn" id="hint-btn">💡 Pista</button>
+            <button class="action-btn chat-btn" id="chat-btn">💬 Chat</button>
             <button class="action-btn" id="reset-btn">🔄 Reiniciar</button>
             <button class="action-btn back-btn" id="back-btn">↩ Salir</button>
         </div>
         <div id="fen"></div>
     </div>
 
-    <!-- CARGAMOS LAS LIBRERÍAS -->
+    <!-- MODAL DE CHAT -->
+    <div id="chat-modal">
+        <div class="chat-container">
+            <div class="chat-header">
+                <span>💬 Chat con Rival</span>
+                <button class="chat-close" id="chat-close">✖</button>
+            </div>
+            <div id="chat-messages"></div>
+            <div class="chat-input-area">
+                <input type="text" id="chat-input" placeholder="Escribe un mensaje...">
+                <button id="chat-send">Enviar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CARGAMOS LIBRERÍAS -->
     <script src="https://cdn.jsdelivr.net/npm/js-chess-engine@1.0.0/dist/js-chess-engine.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     
@@ -262,6 +308,8 @@
         let statusEl = document.getElementById('status');
         let fenEl = document.getElementById('fen');
         let wifiBarEl = document.getElementById('wifi-bar');
+        let hintBtn = document.getElementById('hint-btn');
+        let chatBtn = document.getElementById('chat-btn');
         
         const PIECE_URLS = {
             'p': 'https://lichess1.org/assets/piece/cburnett/bP.svg',
@@ -291,49 +339,6 @@
         let gameId = 0; 
         let isOnline = false;
         let myColorOnline = 'w';
-
-        // ==========================================
-        // LÓGICA DEL NUEVO MOTOR (js-chess-engine)
-        // ==========================================
-        function getBotMove(currentGameId) {
-            if (currentGameId !== gameId) return;
-            
-            isBotTurn = true;
-            boardEl.classList.add('thinking');
-            statusEl.textContent = 'El bot piensa...';
-            
-            // Le damos un pequeño delay para que la UI se actualice antes de calcular
-            setTimeout(() => {
-                if (currentGameId !== gameId) return;
-                
-                // Niveles de 1 a 4
-                let level = 1;
-                if (gameMode === 'beginner') level = 1;
-                if (gameMode === 'novice') level = 2;
-                if (gameMode === 'expert') level = 3;
-                if (gameMode === 'competitive') level = 4;
-                
-                try {
-                    // El motor devuelve algo como {"e2": "e4"}
-                    const bestMoveObj = jsChessEngine.getBestMove(game.fen(), level);
-                    const from = Object.keys(bestMoveObj)[0];
-                    const to = bestMoveObj[from];
-                    
-                    if (from && to) {
-                        makeMove(from, to);
-                    } else {
-                        throw new Error("Sin movimientos");
-                    }
-                } catch (e) {
-                    // Fallback: Si falla el motor, movimiento aleatorio
-                    const moves = game.moves({ verbose: true });
-                    if (moves.length > 0) {
-                        const r = moves[Math.floor(Math.random() * moves.length)];
-                        makeMove(r.from, r.to);
-                    }
-                }
-            }, 50);
-        }
 
         // ==========================================
         // AUDIO
@@ -491,6 +496,41 @@
         }
 
         // ==========================================
+        // BOT (js-chess-engine)
+        // ==========================================
+        function getBotMove(currentGameId) {
+            if (currentGameId !== gameId) return;
+            
+            isBotTurn = true;
+            boardEl.classList.add('thinking');
+            statusEl.textContent = 'El bot piensa...';
+            
+            setTimeout(() => {
+                if (currentGameId !== gameId) return;
+                
+                let level = 1;
+                if (gameMode === 'beginner') level = 1;
+                if (gameMode === 'novice') level = 2;
+                if (gameMode === 'expert') level = 3;
+                if (gameMode === 'competitive') level = 4;
+                
+                try {
+                    const bestMoveObj = jsChessEngine.getBestMove(game.fen(), level);
+                    const from = Object.keys(bestMoveObj)[0];
+                    const to = bestMoveObj[from];
+                    if (from && to) makeMove(from, to);
+                } catch (e) {
+                    // Fallback
+                    const moves = game.moves({ verbose: true });
+                    if (moves.length > 0) {
+                        const r = moves[Math.floor(Math.random() * moves.length)];
+                        makeMove(r.from, r.to);
+                    }
+                }
+            }, 50);
+        }
+
+        // ==========================================
         // CONTROL DE LA PARTIDA
         // ==========================================
         window.startGame = function(mode) {
@@ -504,7 +544,11 @@
             isBotTurn = false;
             animating = false;
             boardEl.classList.remove('thinking');
+            
+            // UI de botones
             wifiBarEl.style.display = 'none';
+            hintBtn.style.display = 'block';
+            chatBtn.style.display = 'none';
             
             document.getElementById('menu-screen').classList.remove('active');
             document.getElementById('online-screen').classList.remove('active');
@@ -540,31 +584,30 @@
 
         document.getElementById('reset-btn').addEventListener('click', () => {
             if (animating) return;
+            if (isOnline) {
+                alert("No puedes reiniciar una partida online.");
+                return;
+            }
             startGame(gameMode);
         });
 
-        document.getElementById('hint-btn').addEventListener('click', () => {
+        // PISTA ARREGLADA (Usa chess.js para asegurar que siempre haya un movimiento legal)
+        hintBtn.addEventListener('click', () => {
             if (game.isGameOver() || isBotTurn || animating) return;
             
-            statusEl.textContent = 'Buscando pista...';
-            setTimeout(() => {
-                try {
-                    const bestMoveObj = jsChessEngine.getBestMove(game.fen(), 3);
-                    const fromSq = Object.keys(bestMoveObj)[0];
-                    const toSq = bestMoveObj[fromSq];
-                    
-                    squareEls.get(fromSq)?.classList.add('hint');
-                    squareEls.get(toSq)?.classList.add('hint');
-                    
-                    setTimeout(() => {
-                        squareEls.get(fromSq)?.classList.remove('hint');
-                        squareEls.get(toSq)?.classList.remove('hint');
-                    }, 2000);
-                } catch(e) {
-                    console.log(e);
-                }
-                updateStatus();
-            }, 50);
+            const moves = game.moves({ verbose: true });
+            if (moves.length > 0) {
+                // Elegimos una jugada al azar de las disponibles
+                const randomMove = moves[Math.floor(Math.random() * moves.length)];
+                
+                squareEls.get(randomMove.from)?.classList.add('hint');
+                squareEls.get(randomMove.to)?.classList.add('hint');
+                
+                setTimeout(() => {
+                    squareEls.get(randomMove.from)?.classList.remove('hint');
+                    squareEls.get(randomMove.to)?.classList.remove('hint');
+                }, 2000);
+            }
         });
 
         async function makeMove(from, to, isRemote = false) {
@@ -603,12 +646,10 @@
                 animating = false;
                 scheduleRender();
 
-                // Si es online y es nuestro movimiento, se lo enviamos al rival
                 if (isOnline && !isRemote && conn) {
                     conn.send({ type: 'move', from, to });
                 }
 
-                // Si es contra el bot, que piense
                 if (gameMode !== '2p' && !isOnline && !game.isGameOver() && game.turn() === botColor) {
                     setTimeout(() => getBotMove(gameId), 50);
                 } else {
@@ -624,24 +665,19 @@
             if (gameMode !== '2p' && !isOnline && game.turn() === botColor) return;
             if (isOnline && game.turn() !== myColorOnline) return;
 
-            // ¡CAMBIO AQUÍ! Si ya hay una pieza seleccionada...
+            // Cambiar de pieza si tocas otra de tu mismo color
             if (selected) {
                 const clickedPiece = game.get(square);
-                
-                // Si tocas otra pieza de tu mismo color, simplemente cambias la selección
                 if (clickedPiece && clickedPiece.color === game.turn()) {
                     selected = square;
                     legalTargets = new Set(game.moves({ square, verbose: true }).map(m => m.to));
                     scheduleRender();
                     return;
                 }
-
-                // Si no, intentas mover
                 await makeMove(selected, square);
                 return;
             }
 
-            // Seleccionar pieza
             const piece = game.get(square);
             if (piece && piece.color === game.turn()) {
                 selected = square;
@@ -680,7 +716,7 @@
         }
 
         // ==========================================
-        // LÓGICA ONLINE (PeerJS + WiFi Bar)
+        // MODO ONLINE Y CHAT (PeerJS)
         // ==========================================
         let peer = null;
         let conn = null;
@@ -689,16 +725,14 @@
         window.hostOnline = function() {
             if (peer) peer.destroy();
             peer = new Peer();
-            
             peer.on('open', (id) => {
                 document.getElementById('my-code').textContent = id;
                 document.getElementById('host-info').style.display = 'block';
             });
-
             peer.on('connection', (connection) => {
                 conn = connection;
                 setupConnection();
-                myColorOnline = 'w'; // El que crea la sala juega con blancas
+                myColorOnline = 'w';
                 startOnlineGame();
             });
         };
@@ -709,21 +743,18 @@
             
             if (peer) peer.destroy();
             peer = new Peer();
-            
             peer.on('open', () => {
                 conn = peer.connect(code);
                 setupConnection();
-                myColorOnline = 'b'; // El que se une juega con negras
+                myColorOnline = 'b';
                 startOnlineGame();
             });
         };
 
         function setupConnection() {
             conn.on('open', () => {
-                // Iniciar medición de señal (WiFi Bar)
                 wifiBarEl.style.display = 'flex';
-                updateWifiBar('good'); // Estado inicial
-                
+                updateWifiBar('good');
                 pingInterval = setInterval(() => {
                     if (conn && conn.open) conn.send({ type: 'ping', time: Date.now() });
                 }, 2000);
@@ -739,6 +770,10 @@
                     if (latency < 100) updateWifiBar('good');
                     else if (latency < 300) updateWifiBar('medium');
                     else updateWifiBar('bad');
+                } else if (data.type === 'chat') {
+                    addChatMessage(data.text, 'them');
+                    // Reproducir un sonido de notificación
+                    playTone({ freq: 600, dur: 0.1, type: 'sine', vol: 0.1 });
                 }
             });
 
@@ -763,10 +798,59 @@
             isBotTurn = false;
             animating = false;
             
+            // Cambiar botones para modo online
+            hintBtn.style.display = 'none';
+            chatBtn.style.display = 'block';
+            document.getElementById('chat-messages').innerHTML = '';
+            
             document.getElementById('menu-screen').classList.remove('active');
             document.getElementById('online-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
             buildBoard();
+        }
+
+        // ==========================================
+        // LÓGICA DEL CHAT
+        // ==========================================
+        const chatModal = document.getElementById('chat-modal');
+        const chatMessages = document.getElementById('chat-messages');
+        const chatInput = document.getElementById('chat-input');
+
+        chatBtn.addEventListener('click', () => {
+            chatModal.classList.add('active');
+            chatInput.focus();
+        });
+
+        document.getElementById('chat-close').addEventListener('click', () => {
+            chatModal.classList.remove('active');
+        });
+
+        function sendChatMessage() {
+            const text = chatInput.value.trim();
+            if (!text) return;
+            
+            // Mostrar mi mensaje
+            addChatMessage(text, 'me');
+            
+            // Enviar por red
+            if (conn && conn.open) {
+                conn.send({ type: 'chat', text: text });
+            }
+            
+            chatInput.value = '';
+        }
+
+        document.getElementById('chat-send').addEventListener('click', sendChatMessage);
+        chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendChatMessage();
+        });
+
+        function addChatMessage(text, sender) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `msg ${sender}`;
+            msgDiv.textContent = text;
+            chatMessages.appendChild(msgDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
         }
 
         // Iniciar
