@@ -23,7 +23,6 @@
             touch-action: manipulation;
         }
 
-        /* --- SISTEMA DE PANTALLAS --- */
         .screen {
             display: none;
             flex-direction: column;
@@ -35,7 +34,6 @@
         }
         .screen.active { display: flex; }
 
-        /* --- MENÚ PRINCIPAL --- */
         h1 { font-size: 2rem; margin: 0 0 10px; letter-spacing: 1px; color: #fff; }
         .subtitle { color: #888; margin-bottom: 30px; font-size: 1rem; }
         .menu-btn {
@@ -56,7 +54,6 @@
         .menu-btn.primary { background: #4a7c59; color: #fff; }
         .menu-btn.primary:hover { background: #5a916c; }
 
-        /* --- JUEGO --- */
         .game-header {
             display: flex;
             justify-content: space-between;
@@ -118,7 +115,6 @@
         }
         .square.selected::before { opacity: 1; }
         .square.last-move::before { background: rgba(230, 195, 74, 0.5); opacity: 1; }
-        /* Resaltado de pista */
         .square.hint::before { background: rgba(0, 150, 255, 0.8); opacity: 1; }
 
         .square.legal-move::after {
@@ -182,7 +178,6 @@
     </style>
 </head>
 <body>
-    <!-- PANTALLA DE MENÚ -->
     <div id="menu-screen" class="screen active">
         <h1>♟️ Mi Ajedrez</h1>
         <p class="subtitle">Selecciona un modo de juego</p>
@@ -193,7 +188,6 @@
         <button class="menu-btn" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo</button>
     </div>
 
-    <!-- PANTALLA DE JUEGO -->
     <div id="game-screen" class="screen">
         <div class="game-header">
             <div id="status">Turno: Blancas</div>
@@ -241,6 +235,9 @@
         let gameMode = '2p'; 
         let botColor = 'b';
         let isBotTurn = false;
+        
+        // Flag para cancelar al bot si reiniciamos o salimos
+        let gameId = 0; 
 
         // --- LÓGICA DE STOCKFISH (BOT Y PISTA) ---
         let botWorker = null;
@@ -257,41 +254,45 @@
             }
         }
 
-        // Función genérica para pedirle un movimiento a un worker
-        function askEngine(worker, fen, depth) {
+        // Función para pedir movimiento basado en TIEMPO (mucho más rápido y predecible)
+        function askEngineTime(worker, fen, timeMs) {
             return new Promise((resolve) => {
-                worker.onmessage = function(event) {
+                const listener = function(event) {
                     const line = event.data;
                     if (line.startsWith('bestmove')) {
-                        const move = line.split(' ')[1];
-                        resolve(move);
+                        worker.removeEventListener('message', listener);
+                        resolve(line.split(' ')[1]);
                     }
                 };
+                worker.addEventListener('message', listener);
                 worker.postMessage(`position fen ${fen}`);
-                worker.postMessage(`go depth ${depth}`);
+                // Le decimos que piense un máximo de X milisegundos
+                worker.postMessage(`go movetime ${timeMs}`);
             });
         }
 
-        async function getBotMove() {
+        async function getBotMove(currentGameId) {
             if (!botWorker) initWorkers();
             
-            // Profundidades ajustadas para que sea RÁPIDO
-            let depth = 1;
-            if (gameMode === 'beginner') depth = 1;
-            if (gameMode === 'novice') depth = 2;
-            if (gameMode === 'expert') depth = 4; // Antes era 7
-            if (gameMode === 'competitive') depth = 6; // Antes era 12
+            // Tiempos de pensamiento en milisegundos (50ms a 800ms)
+            let timeMs = 50;
+            if (gameMode === 'beginner') timeMs = 50;
+            if (gameMode === 'novice') timeMs = 200;
+            if (gameMode === 'expert') timeMs = 500;
+            if (gameMode === 'competitive') timeMs = 800;
 
             isBotTurn = true;
             boardEl.classList.add('thinking');
             statusEl.textContent = 'El bot piensa...';
             
-            const bestMove = await askEngine(botWorker, game.fen(), depth);
+            const bestMove = await askEngineTime(botWorker, game.fen(), timeMs);
+            
+            // Si el jugador reinició o salió mientras el bot pensaba, ignoramos el resultado
+            if (currentGameId !== gameId) return;
             
             if (bestMove && bestMove !== '(none)') {
                 await makeMove(bestMove.substring(0, 2), bestMove.substring(2, 4));
             } else {
-                // En caso de que el bot no encuentre movimiento (raro), desbloqueamos
                 isBotTurn = false;
                 boardEl.classList.remove('thinking');
                 scheduleRender();
@@ -453,6 +454,7 @@
 
         // --- CONTROL DE LA PARTIDA ---
         window.startGame = function(mode) {
+            gameId++; // Invalida cualquier pensamiento pendiente del bot
             gameMode = mode;
             game.reset();
             selected = null;
@@ -471,9 +473,11 @@
         };
 
         document.getElementById('back-btn').addEventListener('click', () => {
+            gameId++; // Invalida el bot
             document.getElementById('game-screen').classList.remove('active');
             document.getElementById('menu-screen').classList.add('active');
-            isBotTurn = false; // Cancelar si el bot estaba pensando
+            isBotTurn = false;
+            boardEl.classList.remove('thinking');
         });
 
         document.getElementById('reset-btn').addEventListener('click', () => {
@@ -488,8 +492,8 @@
             
             statusEl.textContent = 'Buscando pista...';
             
-            // Profundidad 8 para pistas rápidas pero buenas
-            const bestMove = await askEngine(hintWorker, game.fen(), 8);
+            // Pista rápida: 300ms
+            const bestMove = await askEngineTime(hintWorker, game.fen(), 300);
             
             if (bestMove && bestMove !== '(none)') {
                 const fromSq = bestMove.substring(0, 2);
@@ -544,8 +548,8 @@
 
                 // Si es turno del bot, que piense
                 if (gameMode !== '2p' && !game.isGameOver() && game.turn() === botColor) {
-                    // Pequeño delay para que el humano vea su movimiento antes de que el bot responda
-                    setTimeout(() => getBotMove(), 200);
+                    // Delay muy corto (100ms) para que se sienta natural pero inmediato
+                    setTimeout(() => getBotMove(gameId), 100);
                 } else {
                     isBotTurn = false;
                     boardEl.classList.remove('thinking');
