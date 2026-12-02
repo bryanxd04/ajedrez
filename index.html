@@ -298,7 +298,8 @@
         </div>
     </div>
 
-    <!-- CARGAMOS LIBRERÍAS: PeerJS para online, Stockfish para IA -->
+    <!-- CARGAMOS LIBRERÍAS (Sin Stockfish para evitar bloqueos en Vercel) -->
+    <script src="https://cdn.jsdelivr.net/npm/js-chess-engine@1.0.0/dist/js-chess-engine.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     
     <script type="module">
@@ -342,83 +343,77 @@
         let myColorOnline = 'w';
 
         // ==========================================
-        // MOTOR STOCKFISH (IA PROFESIONAL)
+        // BOT INTELIGENTE (js-chess-engine)
         // ==========================================
-        let botWorker = null;
-        let hintWorker = null;
+        const OPENING_BOOK = {
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': ['e2e4', 'd2d4', 'c2c4'],
+            'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1': ['e7e5', 'c7c5', 'e7e6', 'c7c6'],
+            'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1': ['d7d5', 'g8f6', 'e7e6'],
+            'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2': ['g1f3', 'f1c4', 'b1c3'],
+            'rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3': ['e4d5', 'b1c3', 'g1f3'],
+        };
 
-        function initWorkers() {
-            if (!botWorker) {
-                botWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
-                botWorker.postMessage('uci');
-            }
-            if (!hintWorker) {
-                hintWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
-                hintWorker.postMessage('uci');
-            }
-        }
-
-        // Función que pide al motor un movimiento con un límite de tiempo
-        function askEngine(worker, fen, timeMs) {
-            return new Promise((resolve) => {
-                const timeout = setTimeout(() => {
-                    worker.removeEventListener('message', listener);
-                    resolve(null);
-                }, timeMs + 200);
-
-                const listener = function(event) {
-                    const line = event.data;
-                    if (line.startsWith('bestmove')) {
-                        clearTimeout(timeout);
-                        worker.removeEventListener('message', listener);
-                        resolve(line.split(' ')[1]);
-                    }
-                };
-                
-                worker.addEventListener('message', listener);
-                worker.postMessage(`position fen ${fen}`);
-                worker.postMessage(`go movetime ${timeMs}`);
-            });
-        }
-
-        async function getBotMove(currentGameId) {
+        function getBotMove(currentGameId) {
             if (currentGameId !== gameId) return;
-            if (!botWorker) initWorkers();
             
             isBotTurn = true;
             boardEl.classList.add('thinking');
             statusEl.textContent = 'El bot piensa...';
             
-            // Límite de tiempo según dificultad
-            let timeMs = 50;
-            if (gameMode === 'beginner') timeMs = 50;
-            if (gameMode === 'novice') timeMs = 200;
-            if (gameMode === 'expert') timeMs = 800; // 0.8 seg
-            if (gameMode === 'competitive') timeMs = 2000; // 2 seg (Nivel Máster)
+            setTimeout(() => {
+                if (currentGameId !== gameId) return;
+                
+                const fen = game.fen();
+                let moveToMake = null;
 
-            const bestMoveStr = await askEngine(botWorker, game.fen(), timeMs);
-            
-            if (currentGameId !== gameId) return;
+                // 1. Aperturas rápidas
+                if (OPENING_BOOK[fen]) {
+                    const options = OPENING_BOOK[fen];
+                    moveToMake = options[Math.floor(Math.random() * options.length)];
+                } 
+                
+                // 2. Motor js-chess-engine
+                if (!moveToMake) {
+                    let level = 1;
+                    if (gameMode === 'beginner') level = 1;
+                    if (gameMode === 'novice') level = 2;
+                    if (gameMode === 'expert') level = 3;
+                    if (gameMode === 'competitive') level = 4;
+                    
+                    try {
+                        const bestMoveObj = jsChessEngine.getBestMove(fen, level);
+                        const from = Object.keys(bestMoveObj)[0];
+                        const to = bestMoveObj[from];
+                        if (from && to) moveToMake = from + to;
+                    } catch (e) {
+                        console.log("Motor falló, buscando alternativa");
+                    }
+                }
 
-            if (bestMoveStr && bestMoveStr !== '(none)') {
-                makeMove(bestMoveStr.substring(0, 2), bestMoveStr.substring(2, 4));
-            } else {
-                // Fallback táctico si el motor falla
-                const moves = game.moves({ verbose: true });
-                if (moves.length > 0) {
-                    const captures = moves.filter(m => m.captured);
-                    const checks = moves.filter(m => m.san.includes('+'));
-                    let chosen;
-                    if (checks.length > 0) chosen = checks[Math.floor(Math.random() * checks.length)];
-                    else if (captures.length > 0) chosen = captures[Math.floor(Math.random() * captures.length)];
-                    else chosen = moves[Math.floor(Math.random() * moves.length)];
-                    makeMove(chosen.from, chosen.to);
+                // 3. Plan de respaldo táctico (si el motor se demora o falla)
+                if (!moveToMake) {
+                    const moves = game.moves({ verbose: true });
+                    if (moves.length > 0) {
+                        const captures = moves.filter(m => m.captured);
+                        const checks = moves.filter(m => m.san.includes('+'));
+                        
+                        let chosen;
+                        if (checks.length > 0) chosen = checks[Math.floor(Math.random() * checks.length)];
+                        else if (captures.length > 0) chosen = captures[Math.floor(Math.random() * captures.length)];
+                        else chosen = moves[Math.floor(Math.random() * moves.length)];
+                        
+                        moveToMake = chosen.from + chosen.to;
+                    }
+                }
+
+                if (moveToMake) {
+                    makeMove(moveToMake.substring(0, 2), moveToMake.substring(2, 4));
                 } else {
                     isBotTurn = false;
                     boardEl.classList.remove('thinking');
                     scheduleRender();
                 }
-            }
+            }, 50); // 50ms de delay para que la UI no se congele
         }
 
         // ==========================================
@@ -599,10 +594,6 @@
             document.getElementById('online-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
             buildBoard();
-
-            if (gameMode !== '2p') {
-                initWorkers();
-            }
         };
 
         window.showOnlineMenu = function() {
@@ -641,30 +632,30 @@
         });
 
         // ==========================================
-        // PISTA PROFESIONAL (Stockfish)
+        // PISTA TÁCTICA (Simulación rápida)
         // ==========================================
-        hintBtn.addEventListener('click', async () => {
+        hintBtn.addEventListener('click', () => {
             if (game.isGameOver() || isBotTurn || animating) return;
-            if (!hintWorker) initWorkers();
             
-            statusEl.textContent = 'Calculando mejor jugada...';
-            
-            // El motor piensa 800ms para darte una pista de calidad Maestro
-            const bestMoveStr = await askEngine(hintWorker, game.fen(), 800);
-            
-            if (bestMoveStr && bestMoveStr !== '(none)') {
-                const fromSq = bestMoveStr.substring(0, 2);
-                const toSq = bestMoveStr.substring(2, 4);
+            const moves = game.moves({ verbose: true });
+            if (moves.length > 0) {
+                // La pista te sugiere una captura o un jaque si es posible
+                const checks = moves.filter(m => m.san.includes('+'));
+                const captures = moves.filter(m => m.captured);
                 
-                squareEls.get(fromSq)?.classList.add('hint');
-                squareEls.get(toSq)?.classList.add('hint');
+                let chosen;
+                if (checks.length > 0) chosen = checks[Math.floor(Math.random() * checks.length)];
+                else if (captures.length > 0) chosen = captures[Math.floor(Math.random() * captures.length)];
+                else chosen = moves[Math.floor(Math.random() * moves.length)];
+                
+                squareEls.get(chosen.from)?.classList.add('hint');
+                squareEls.get(chosen.to)?.classList.add('hint');
                 
                 setTimeout(() => {
-                    squareEls.get(fromSq)?.classList.remove('hint');
-                    squareEls.get(toSq)?.classList.remove('hint');
-                }, 2500);
+                    squareEls.get(chosen.from)?.classList.remove('hint');
+                    squareEls.get(chosen.to)?.classList.remove('hint');
+                }, 2000);
             }
-            updateStatus();
         });
 
         async function makeMove(from, to, isRemote = false) {
@@ -707,8 +698,8 @@
                     conn.send({ type: 'move', from, to });
                 }
 
-                // Turno del bot
                 if (gameMode !== '2p' && !isOnline && !game.isGameOver() && game.turn() === botColor) {
+                    // Reducido a 50ms para que parezca inmediato, pero deja respirar a la UI
                     setTimeout(() => getBotMove(gameId), 50);
                 } else {
                     isBotTurn = false;
