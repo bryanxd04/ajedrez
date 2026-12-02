@@ -22,17 +22,60 @@
             -webkit-tap-highlight-color: transparent;
             touch-action: manipulation;
         }
-        h1 { font-size: 1.1rem; margin: 0 0 8px; letter-spacing: 0.5px; color: #d4d4d4; }
+
+        /* --- SISTEMA DE PANTALLAS --- */
+        .screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 560px;
+            height: 100%;
+            justify-content: center;
+        }
+        .screen.active { display: flex; }
+
+        /* --- MENÚ PRINCIPAL --- */
+        h1 { font-size: 2rem; margin: 0 0 10px; letter-spacing: 1px; color: #fff; }
+        .subtitle { color: #888; margin-bottom: 30px; font-size: 1rem; }
+        .menu-btn {
+            width: 100%;
+            max-width: 300px;
+            padding: 15px;
+            margin-bottom: 12px;
+            border: none;
+            border-radius: 8px;
+            background: #2e2e2e;
+            color: #eee;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .menu-btn:hover { background: #3e3e3e; }
+        .menu-btn.primary { background: #4a7c59; color: #fff; }
+        .menu-btn.primary:hover { background: #5a916c; }
+
+        /* --- JUEGO --- */
+        .game-header {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            align-items: center;
+            margin-bottom: 10px;
+        }
         #status {
             font-size: 1rem;
             font-weight: 600;
-            margin: 6px;
             padding: 6px 14px;
             background: #2e2e2e;
             border-radius: 8px;
             min-height: 1.4em;
             transition: background 0.25s ease;
             box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            flex-grow: 1;
+            text-align: center;
+            margin-right: 10px;
         }
         #status.check { background: #8b2e2e; }
         #status.over { background: #2e5c3a; }
@@ -41,15 +84,17 @@
             display: grid;
             grid-template-columns: repeat(8, 1fr);
             grid-template-rows: repeat(8, 1fr);
-            width: min(94vw, 94vh, 560px);
-            height: min(94vw, 94vh, 560px);
+            width: min(94vw, 70vh, 560px);
+            height: min(94vw, 70vh, 560px);
             border: 4px solid #2c2c2c;
             border-radius: 6px;
             overflow: hidden;
             position: relative;
             contain: layout paint style;
             box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            transition: opacity 0.3s;
         }
+        #board.thinking { opacity: 0.7; pointer-events: none; }
 
         .square {
             position: relative;
@@ -58,14 +103,10 @@
             justify-content: center;
             cursor: pointer;
             user-select: none;
-            transition: background-color 0.12s ease;
-            will-change: background-color;
         }
-        /* Colores oficiales tipo Lichess/Chess.com */
         .light { background: #f0d9b5; }
         .dark  { background: #b58863; }
 
-        /* Resaltados */
         .square::before {
             content: "";
             position: absolute;
@@ -74,12 +115,12 @@
             opacity: 0;
             transition: opacity 0.12s ease;
             pointer-events: none;
-            will-change: opacity;
         }
         .square.selected::before { opacity: 1; }
         .square.last-move::before { background: rgba(230, 195, 74, 0.5); opacity: 1; }
+        /* Resaltado de pista */
+        .square.hint::before { background: rgba(0, 150, 255, 0.6); opacity: 1; }
 
-        /* Puntos para movimientos legales */
         .square.legal-move::after {
             content: "";
             position: absolute;
@@ -91,14 +132,9 @@
             opacity: 0;
             transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.12s ease;
             pointer-events: none;
-            will-change: transform, opacity;
         }
-        .square.legal-move.active::after {
-            transform: scale(1);
-            opacity: 1;
-        }
+        .square.legal-move.active::after { transform: scale(1); opacity: 1; }
 
-        /* Piezas usando imágenes SVG */
         .piece {
             width: 90%;
             height: 90%;
@@ -107,74 +143,80 @@
             background-repeat: no-repeat;
             position: relative;
             z-index: 2;
-            will-change: transform;
-            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
             filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
         }
-
-        /* Pieza "voladora" */
         .flying-piece {
-            position: fixed;
-            z-index: 999;
-            pointer-events: none;
-            background-size: contain;
-            background-position: center;
-            background-repeat: no-repeat;
-            will-change: transform, opacity;
-            transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-                        opacity 0.15s ease;
+            position: fixed; z-index: 999; pointer-events: none;
+            background-size: contain; background-position: center; background-repeat: no-repeat;
+            transition: transform 0.18s ease, opacity 0.15s ease;
             filter: drop-shadow(0 4px 6px rgba(0,0,0,0.4));
         }
         .flying-piece.capturing { opacity: 0; }
 
-        #fen {
-            font-size: 0.65rem;
-            color: #888;
-            word-break: break-all;
-            max-width: 94vw;
-            margin-top: 10px;
-            font-family: ui-monospace, monospace;
-            text-align: center;
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            width: 100%;
+            justify-content: center;
         }
-
-        #reset {
-            margin-top: 12px;
-            padding: 10px 24px;
-            font-size: 0.95rem;
+        .action-btn {
+            padding: 10px 20px;
             border: none;
             border-radius: 8px;
-            background: #4a7c59;
-            color: white;
+            font-size: 0.9rem;
             font-weight: bold;
             cursor: pointer;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
-            transition: transform 0.08s ease, background 0.15s ease;
+            background: #2e2e2e;
+            color: #fff;
+            transition: transform 0.1s, background 0.2s;
         }
-        #reset:active { transform: scale(0.96); background: #3a6147; }
+        .action-btn:active { transform: scale(0.96); }
+        .action-btn.hint-btn { background: #0077b6; }
+        .action-btn.back-btn { background: #8b2e2e; }
 
-        @media (prefers-reduced-motion: reduce) {
-            .square, .square::before, .square::after,
-            .piece, .flying-piece, #reset { transition: none !important; }
+        #fen {
+            font-size: 0.6rem; color: #555; word-break: break-all;
+            max-width: 94vw; margin-top: 10px; font-family: ui-monospace, monospace; text-align: center;
         }
     </style>
 </head>
 <body>
-    <h1>♟️ Mi Ajedrez</h1>
-    <div id="status">Turno: Blancas</div>
-    <div id="board"></div>
-    <div id="fen"></div>
-    <button id="reset">Reiniciar partida</button>
+    <!-- PANTALLA DE MENÚ -->
+    <div id="menu-screen" class="screen active">
+        <h1>♟️ Mi Ajedrez</h1>
+        <p class="subtitle">Selecciona un modo de juego</p>
+        <button class="menu-btn primary" onclick="startGame('2p')">👥 2 Jugadores (Local)</button>
+        <button class="menu-btn" onclick="startGame('beginner')">🟢 Vs Bot - Principiante</button>
+        <button class="menu-btn" onclick="startGame('novice')">🟡 Vs Bot - Novato</button>
+        <button class="menu-btn" onclick="startGame('expert')">🟠 Vs Bot - Experto</button>
+        <button class="menu-btn" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo</button>
+    </div>
+
+    <!-- PANTALLA DE JUEGO -->
+    <div id="game-screen" class="screen">
+        <div class="game-header">
+            <div id="status">Turno: Blancas</div>
+        </div>
+        <div id="board"></div>
+        
+        <div class="controls">
+            <button class="action-btn hint-btn" id="hint-btn">💡 Pista</button>
+            <button class="action-btn" id="reset-btn">🔄 Reiniciar</button>
+            <button class="action-btn back-btn" id="back-btn">↩ Salir</button>
+        </div>
+        <div id="fen"></div>
+    </div>
 
     <script type="module">
         import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
 
-        const game = new Chess();
-        const boardEl = document.getElementById('board');
-        const statusEl = document.getElementById('status');
-        const fenEl = document.getElementById('fen');
-        const resetBtn = document.getElementById('reset');
-
-        // Diccionario de URLs de las piezas SVG oficiales de Lichess (estilo cburnett)
+        // --- VARIABLES GLOBALES ---
+        let game = new Chess();
+        let boardEl = document.getElementById('board');
+        let statusEl = document.getElementById('status');
+        let fenEl = document.getElementById('fen');
+        
         const PIECE_URLS = {
             'p': 'https://lichess1.org/assets/piece/cburnett/bP.svg',
             'n': 'https://lichess1.org/assets/piece/cburnett/bN.svg',
@@ -196,8 +238,55 @@
         const squareEls = new Map();
         const pieceEls = new Map();
         let animating = false;
+        
+        let gameMode = '2p'; // '2p', 'beginner', 'novice', 'expert', 'competitive'
+        let botColor = 'b'; // El bot siempre juega con negras para este ejemplo
+        let isBotTurn = false;
 
-        // ---- Audio ----
+        // --- LÓGICA DE STOCKFISH (BOT) ---
+        let stockfish = null;
+        let stockfishReady = false;
+
+        function initStockfish() {
+            if (stockfish) return;
+            // Usamos una versión en hilo único (single thread) para que funcione en Vercel sin problemas de COOP/COEP
+            stockfish = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
+            
+            stockfish.onmessage = function(event) {
+                const line = event.data;
+                
+                // Cuando el motor responde con el mejor movimiento
+                if (line.startsWith('bestmove')) {
+                    const bestMove = line.split(' ')[1];
+                    if (bestMove && bestMove !== '(none)') {
+                        makeMove(bestMove.substring(0, 2), bestMove.substring(2, 4));
+                    }
+                }
+            };
+            
+            stockfish.postMessage('uci');
+            stockfish.postMessage('isready');
+            stockfishReady = true;
+        }
+
+        function getBotMove() {
+            if (!stockfishReady) initStockfish();
+            
+            let depth = 1;
+            if (gameMode === 'beginner') depth = 1;
+            if (gameMode === 'novice') depth = 3;
+            if (gameMode === 'expert') depth = 7;
+            if (gameMode === 'competitive') depth = 12;
+
+            isBotTurn = true;
+            boardEl.classList.add('thinking');
+            statusEl.textContent = 'El bot está pensando...';
+            
+            stockfish.postMessage(`position fen ${game.fen()}`);
+            stockfish.postMessage(`go depth ${depth}`);
+        }
+
+        // --- AUDIO ---
         let audioCtx = null;
         function getAudio() {
             if (!audioCtx) {
@@ -224,18 +313,22 @@
             osc.stop(t0 + dur + 0.02);
         }
         const sfx = {
-            move:      () => playTone({ freq: 320, dur: 0.07, type: 'triangle', vol: 0.13 }),
-            capture:   () => playTone({ freq: 200, dur: 0.12, type: 'square',   vol: 0.11, slideTo: 120 }),
-            check:     () => playTone({ freq: 660, dur: 0.14, type: 'sine',     vol: 0.16, slideTo: 880 }),
+            move: () => playTone({ freq: 320, dur: 0.07, type: 'triangle', vol: 0.13 }),
+            capture: () => playTone({ freq: 200, dur: 0.12, type: 'square', vol: 0.11, slideTo: 120 }),
+            check: () => playTone({ freq: 660, dur: 0.14, type: 'sine', vol: 0.16, slideTo: 880 }),
             checkmate: () => {
                 playTone({ freq: 523, dur: 0.18, type: 'sine', vol: 0.18 });
                 setTimeout(() => playTone({ freq: 392, dur: 0.28, type: 'sine', vol: 0.18 }), 140);
             }
         };
 
+        // --- LÓGICA DEL TABLERO ---
         const idFromRC = (r, c) => `${String.fromCharCode(97 + c)}${8 - r}`;
 
         function buildBoard() {
+            boardEl.innerHTML = '';
+            squareEls.clear();
+            pieceEls.clear();
             const frag = document.createDocumentFragment();
             for (let r = 0; r < 8; r++) {
                 for (let c = 0; c < 8; c++) {
@@ -249,6 +342,7 @@
                 }
             }
             boardEl.appendChild(frag);
+            scheduleRender();
         }
 
         let rafId = null;
@@ -272,15 +366,10 @@
                 }
             }
 
-            // Remover piezas que ya no están
             for (const [id, el] of pieceEls) {
-                if (!nextPieces.has(id)) {
-                    el.remove();
-                    pieceEls.delete(id);
-                }
+                if (!nextPieces.has(id)) { el.remove(); pieceEls.delete(id); }
             }
 
-            // Añadir o actualizar piezas
             for (const [id, symbolKey] of nextPieces) {
                 let el = pieceEls.get(id);
                 if (!el) {
@@ -295,7 +384,6 @@
                 }
             }
 
-            // Resaltados
             for (const [id, el] of squareEls) {
                 const isSel = id === selected;
                 const isLegal = legalTargets.has(id);
@@ -351,56 +439,124 @@
             });
         }
 
-        async function onSquareClick(square) {
+        // --- CONTROL DE LA PARTIDA ---
+        window.startGame = function(mode) {
+            gameMode = mode;
+            game.reset();
+            selected = null;
+            legalTargets.clear();
+            lastMove = null;
+            isBotTurn = false;
+            boardEl.classList.remove('thinking');
+            document.getElementById('menu-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.add('active');
+            buildBoard();
+            
+            // Si el modo es contra bot, inicializar
+            if (gameMode !== '2p') {
+                initStockfish();
+            }
+        };
+
+        document.getElementById('back-btn').addEventListener('click', () => {
+            document.getElementById('game-screen').classList.remove('active');
+            document.getElementById('menu-screen').classList.add('active');
+        });
+
+        document.getElementById('reset-btn').addEventListener('click', () => {
             if (animating) return;
+            window.startGame(gameMode); // Reinicia en el mismo modo
+        });
+
+        document.getElementById('hint-btn').addEventListener('click', () => {
+            if (game.isGameOver() || isBotTurn || animating) return;
+            
+            // Usar Stockfish para dar una pista al jugador humano
+            if (!stockfishReady) initStockfish();
+            
+            stockfish.onmessage = function(event) {
+                const line = event.data;
+                if (line.startsWith('bestmove')) {
+                    const bestMove = line.split(' ')[1];
+                    if (bestMove && bestMove !== '(none)') {
+                        const fromSq = bestMove.substring(0, 2);
+                        const toSq = bestMove.substring(2, 4);
+                        
+                        // Resaltar visualmente la pista
+                        squareEls.get(fromSq)?.classList.add('hint');
+                        squareEls.get(toSq)?.classList.add('hint');
+                        
+                        // Quitar el resaltado después de 2 segundos
+                        setTimeout(() => {
+                            squareEls.get(fromSq)?.classList.remove('hint');
+                            squareEls.get(toSq)?.classList.remove('hint');
+                        }, 2000);
+                    }
+                }
+            };
+            stockfish.postMessage(`position fen ${game.fen()}`);
+            stockfish.postMessage(`go depth 15`); // Pista de nivel alto
+        });
+
+        async function makeMove(from, to) {
+            if (animating) return;
+            
+            const targetPiece = game.get(to);
+            const isCapture = !!targetPiece;
+
+            const move = { from, to, promotion: 'q' };
+            let result = null;
+            try {
+                result = game.move(move);
+            } catch (_) { }
+
+            if (result) {
+                lastMove = { from: result.from, to: result.to };
+                const symbolKey = result.piece === result.piece.toLowerCase() 
+                    ? result.piece 
+                    : result.piece.toUpperCase();
+                
+                selected = null;
+                legalTargets.clear();
+
+                if (isCapture) sfx.capture(); else sfx.move();
+                if (game.isCheckmate()) sfx.checkmate();
+                else if (game.inCheck()) sfx.check();
+
+                animating = true;
+                const destEl = pieceEls.get(to);
+                if (destEl) destEl.style.opacity = '0';
+
+                render();
+                await animateMove(from, to, symbolKey, isCapture);
+
+                if (destEl) destEl.style.opacity = '';
+                animating = false;
+                scheduleRender();
+
+                // Lógica del Bot después de que el humano mueva
+                if (gameMode !== '2p' && !game.isGameOver() && game.turn() === botColor) {
+                    setTimeout(getBotMove, 300); // Pequeña pausa para que parezca natural
+                } else {
+                    isBotTurn = false;
+                    boardEl.classList.remove('thinking');
+                }
+            }
+        }
+
+        async function onSquareClick(square) {
+            if (animating || isBotTurn) return;
+            if (gameMode !== '2p' && game.turn() === botColor) return; // Evitar que el humano mueva por el bot
 
             if (selected) {
-                const targetPiece = game.get(square);
-                const isCapture = !!targetPiece;
-
-                const move = { from: selected, to: square, promotion: 'q' };
-                let result = null;
-                try {
-                    result = game.move(move);
-                } catch (_) { }
-
-                if (result) {
-                    lastMove = { from: result.from, to: result.to };
-                    
-                    const symbolKey = result.piece === result.piece.toLowerCase() 
-                        ? result.piece 
-                        : result.piece.toUpperCase();
-                    
-                    const fromId = result.from;
-                    const toId = result.to;
-
-                    selected = null;
-                    legalTargets.clear();
-
-                    if (isCapture) sfx.capture(); else sfx.move();
-                    if (game.isCheckmate()) sfx.checkmate();
-                    else if (game.inCheck()) sfx.check();
-
-                    animating = true;
-                    const destEl = pieceEls.get(toId);
-                    if (destEl) destEl.style.opacity = '0';
-
-                    render();
-                    await animateMove(fromId, toId, symbolKey, isCapture);
-
-                    if (destEl) destEl.style.opacity = '';
-                    animating = false;
-                    scheduleRender();
-                    return;
-                }
+                await makeMove(selected, square);
+                return;
             }
 
             const piece = game.get(square);
             if (piece && piece.color === game.turn()) {
                 selected = square;
-                legalTargets = new Set(
-                    game.moves({ square, verbose: true }).map(m => m.to)
-                );
+                legalTargets = new Set(game.moves({ square, verbose: true }).map(m => m.to));
             } else {
                 selected = null;
                 legalTargets.clear();
@@ -420,28 +576,20 @@
                     statusEl.textContent = 'Fin del juego';
                 }
             } else {
-                statusEl.textContent = `Turno: ${game.turn() === 'w' ? 'Blancas' : 'Negras'}`;
-                if (game.inCheck()) {
-                    statusEl.textContent += ' (¡Jaque!)';
-                    statusEl.classList.add('check');
+                if (isBotTurn) {
+                    statusEl.textContent = 'El bot está pensando...';
+                } else {
+                    statusEl.textContent = `Turno: ${game.turn() === 'w' ? 'Blancas' : 'Negras'}`;
+                    if (game.inCheck()) {
+                        statusEl.textContent += ' (¡Jaque!)';
+                        statusEl.classList.add('check');
+                    }
                 }
             }
         }
 
-        resetBtn.addEventListener('click', () => {
-            if (animating) return;
-            game.reset();
-            selected = null;
-            legalTargets.clear();
-            lastMove = null;
-            document.querySelectorAll('.flying-piece').forEach(el => el.remove());
-            for (const el of pieceEls.values()) el.remove();
-            pieceEls.clear();
-            render();
-        });
-
+        // Iniciar en el menú
         buildBoard();
-        scheduleRender();
     </script>
 </body>
 </html>
