@@ -358,14 +358,14 @@
             boardEl.classList.add('thinking');
             statusEl.textContent = 'El bot piensa...';
             
-            // Profundidad: Experto (15), Competitivo (18)
-            let depth = 1;
-            if (gameMode === 'beginner') depth = 1;
-            if (gameMode === 'novice') depth = 3;
-            if (gameMode === 'expert') depth = 15; 
-            if (gameMode === 'competitive') depth = 18;
+            // AHORA USAMOS TIEMPO EN VEZ DE PROFUNDIDAD
+            // Esto garantiza que el bot NUNCA tarde más del tiempo estipulado.
+            let timeMs = 50;
+            if (gameMode === 'beginner') timeMs = 50;
+            if (gameMode === 'novice') timeMs = 200;
+            if (gameMode === 'expert') timeMs = 800;    // Menos de 1 segundo
+            if (gameMode === 'competitive') timeMs = 1500; // 1.5 segundos
 
-            // Escuchamos la respuesta del motor
             const listener = function(event) {
                 const line = event.data;
                 if (line.startsWith('bestmove')) {
@@ -386,7 +386,7 @@
             botWorker.addEventListener('message', listener);
             
             botWorker.postMessage(`position fen ${game.fen()}`);
-            botWorker.postMessage(`go depth ${depth}`);
+            botWorker.postMessage(`go movetime ${timeMs}`);
         }
 
         // ==========================================
