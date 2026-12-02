@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Ajedrez Completo</title>
+    <title>Ajedrez Completo - Nivel Máster</title>
     <style>
         * { box-sizing: border-box; }
         html, body { height: 100%; }
@@ -53,6 +53,8 @@
         .menu-btn:hover { background: #3e3e3e; }
         .menu-btn.primary { background: #4a7c59; color: #fff; }
         .menu-btn.primary:hover { background: #5a916c; }
+        .menu-btn.master { background: #6b21a8; color: #fff; border: 1px solid #a855f7; }
+        .menu-btn.master:hover { background: #7e22ce; }
 
         /* --- ONLINE UI --- */
         .online-box {
@@ -241,7 +243,7 @@
         <button class="menu-btn" onclick="startGame('beginner')">🟢 Vs Bot - Principiante</button>
         <button class="menu-btn" onclick="startGame('novice')">🟡 Vs Bot - Novato</button>
         <button class="menu-btn" onclick="startGame('expert')">🟠 Vs Bot - Experto (Difícil)</button>
-        <button class="menu-btn" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo (Casi Imposible)</button>
+        <button class="menu-btn master" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo (Máster)</button>
         <button class="menu-btn" onclick="showOnlineMenu()">🌐 Jugar Online</button>
     </div>
 
@@ -296,8 +298,7 @@
         </div>
     </div>
 
-    <!-- CARGAMOS LIBRERÍAS -->
-    <script src="https://cdn.jsdelivr.net/npm/js-chess-engine@1.0.0/dist/js-chess-engine.min.js"></script>
+    <!-- CARGAMOS LIBRERÍAS: PeerJS para online, Stockfish para IA -->
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     
     <script type="module">
@@ -339,6 +340,86 @@
         let gameId = 0; 
         let isOnline = false;
         let myColorOnline = 'w';
+
+        // ==========================================
+        // MOTOR STOCKFISH (IA PROFESIONAL)
+        // ==========================================
+        let botWorker = null;
+        let hintWorker = null;
+
+        function initWorkers() {
+            if (!botWorker) {
+                botWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
+                botWorker.postMessage('uci');
+            }
+            if (!hintWorker) {
+                hintWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
+                hintWorker.postMessage('uci');
+            }
+        }
+
+        // Función que pide al motor un movimiento con un límite de tiempo
+        function askEngine(worker, fen, timeMs) {
+            return new Promise((resolve) => {
+                const timeout = setTimeout(() => {
+                    worker.removeEventListener('message', listener);
+                    resolve(null);
+                }, timeMs + 200);
+
+                const listener = function(event) {
+                    const line = event.data;
+                    if (line.startsWith('bestmove')) {
+                        clearTimeout(timeout);
+                        worker.removeEventListener('message', listener);
+                        resolve(line.split(' ')[1]);
+                    }
+                };
+                
+                worker.addEventListener('message', listener);
+                worker.postMessage(`position fen ${fen}`);
+                worker.postMessage(`go movetime ${timeMs}`);
+            });
+        }
+
+        async function getBotMove(currentGameId) {
+            if (currentGameId !== gameId) return;
+            if (!botWorker) initWorkers();
+            
+            isBotTurn = true;
+            boardEl.classList.add('thinking');
+            statusEl.textContent = 'El bot piensa...';
+            
+            // Límite de tiempo según dificultad
+            let timeMs = 50;
+            if (gameMode === 'beginner') timeMs = 50;
+            if (gameMode === 'novice') timeMs = 200;
+            if (gameMode === 'expert') timeMs = 800; // 0.8 seg
+            if (gameMode === 'competitive') timeMs = 2000; // 2 seg (Nivel Máster)
+
+            const bestMoveStr = await askEngine(botWorker, game.fen(), timeMs);
+            
+            if (currentGameId !== gameId) return;
+
+            if (bestMoveStr && bestMoveStr !== '(none)') {
+                makeMove(bestMoveStr.substring(0, 2), bestMoveStr.substring(2, 4));
+            } else {
+                // Fallback táctico si el motor falla
+                const moves = game.moves({ verbose: true });
+                if (moves.length > 0) {
+                    const captures = moves.filter(m => m.captured);
+                    const checks = moves.filter(m => m.san.includes('+'));
+                    let chosen;
+                    if (checks.length > 0) chosen = checks[Math.floor(Math.random() * checks.length)];
+                    else if (captures.length > 0) chosen = captures[Math.floor(Math.random() * captures.length)];
+                    else chosen = moves[Math.floor(Math.random() * moves.length)];
+                    makeMove(chosen.from, chosen.to);
+                } else {
+                    isBotTurn = false;
+                    boardEl.classList.remove('thinking');
+                    scheduleRender();
+                }
+            }
+        }
 
         // ==========================================
         // AUDIO
@@ -496,86 +577,6 @@
         }
 
         // ==========================================
-        // BOT INTELIGENTE (js-chess-engine con Refuerzos)
-        // ==========================================
-        
-        // Aperturas profesionales para que el bot empiece con fuerza y rápido
-        const OPENING_BOOK = {
-            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': ['e2e4', 'd2d4', 'c2c4'], // Blancas (si jugara primero)
-            'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1': ['e7e5', 'c7c5', 'e7e6', 'c7c6'], // Defensa contra e4
-            'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1': ['d7d5', 'g8f6', 'e7e6'], // Defensa contra d4
-            'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2': ['g1f3', 'f1c4', 'b1c3'], // Apertura Italiana
-            'rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3': ['e4d5', 'b1c3', 'g1f3'], // Gambito de Dama
-        };
-
-        function getBotMove(currentGameId) {
-            if (currentGameId !== gameId) return;
-            
-            isBotTurn = true;
-            boardEl.classList.add('thinking');
-            statusEl.textContent = 'El bot piensa...';
-            
-            // Le damos 10ms para que la pantalla se actualice antes de que el motor se bloquee
-            setTimeout(() => {
-                if (currentGameId !== gameId) return;
-                
-                const fen = game.fen();
-                let moveToMake = null;
-
-                // 1. ¿Estamos en una apertura conocida? (Respuesta instantánea)
-                if (OPENING_BOOK[fen]) {
-                    const options = OPENING_BOOK[fen];
-                    // Elegimos una apertura al azar para variar
-                    moveToMake = options[Math.floor(Math.random() * options.length)];
-                } 
-                
-                // 2. Si no hay apertura, usamos el motor (js-chess-engine)
-                if (!moveToMake) {
-                    let level = 1;
-                    if (gameMode === 'beginner') level = 1;
-                    if (gameMode === 'novice') level = 2;
-                    if (gameMode === 'expert') level = 3;
-                    if (gameMode === 'competitive') level = 4;
-                    
-                    try {
-                        const bestMoveObj = jsChessEngine.getBestMove(fen, level);
-                        const from = Object.keys(bestMoveObj)[0];
-                        const to = bestMoveObj[from];
-                        if (from && to) moveToMake = from + to;
-                    } catch (e) {
-                        console.log("Motor falló, buscando alternativa");
-                    }
-                }
-
-                // 3. Si el motor tarda demasiado o falla, hacemos una "jugada táctica rápida"
-                if (!moveToMake) {
-                    const moves = game.moves({ verbose: true });
-                    if (moves.length > 0) {
-                        // Priorizamos capturas o jaques para que sea difícil
-                        const captures = moves.filter(m => m.captured);
-                        const checks = moves.filter(m => m.san.includes('+'));
-                        
-                        let chosen;
-                        if (checks.length > 0) chosen = checks[Math.floor(Math.random() * checks.length)];
-                        else if (captures.length > 0) chosen = captures[Math.floor(Math.random() * captures.length)];
-                        else chosen = moves[Math.floor(Math.random() * moves.length)];
-                        
-                        moveToMake = chosen.from + chosen.to;
-                    }
-                }
-
-                // Ejecutamos el movimiento
-                if (moveToMake) {
-                    makeMove(moveToMake.substring(0, 2), moveToMake.substring(2, 4));
-                } else {
-                    isBotTurn = false;
-                    boardEl.classList.remove('thinking');
-                    scheduleRender();
-                }
-            }, 10); // 10ms es prácticamente instantáneo al ojo humano
-        }
-
-        // ==========================================
         // CONTROL DE LA PARTIDA
         // ==========================================
         window.startGame = function(mode) {
@@ -598,6 +599,10 @@
             document.getElementById('online-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
             buildBoard();
+
+            if (gameMode !== '2p') {
+                initWorkers();
+            }
         };
 
         window.showOnlineMenu = function() {
@@ -635,21 +640,31 @@
             startGame(gameMode);
         });
 
-        // PISTA ARREGLADA
-        hintBtn.addEventListener('click', () => {
+        // ==========================================
+        // PISTA PROFESIONAL (Stockfish)
+        // ==========================================
+        hintBtn.addEventListener('click', async () => {
             if (game.isGameOver() || isBotTurn || animating) return;
+            if (!hintWorker) initWorkers();
             
-            const moves = game.moves({ verbose: true });
-            if (moves.length > 0) {
-                const randomMove = moves[Math.floor(Math.random() * moves.length)];
-                squareEls.get(randomMove.from)?.classList.add('hint');
-                squareEls.get(randomMove.to)?.classList.add('hint');
+            statusEl.textContent = 'Calculando mejor jugada...';
+            
+            // El motor piensa 800ms para darte una pista de calidad Maestro
+            const bestMoveStr = await askEngine(hintWorker, game.fen(), 800);
+            
+            if (bestMoveStr && bestMoveStr !== '(none)') {
+                const fromSq = bestMoveStr.substring(0, 2);
+                const toSq = bestMoveStr.substring(2, 4);
+                
+                squareEls.get(fromSq)?.classList.add('hint');
+                squareEls.get(toSq)?.classList.add('hint');
                 
                 setTimeout(() => {
-                    squareEls.get(randomMove.from)?.classList.remove('hint');
-                    squareEls.get(randomMove.to)?.classList.remove('hint');
-                }, 2000);
+                    squareEls.get(fromSq)?.classList.remove('hint');
+                    squareEls.get(toSq)?.classList.remove('hint');
+                }, 2500);
             }
+            updateStatus();
         });
 
         async function makeMove(from, to, isRemote = false) {
@@ -694,8 +709,7 @@
 
                 // Turno del bot
                 if (gameMode !== '2p' && !isOnline && !game.isGameOver() && game.turn() === botColor) {
-                    // 10 milisegundos de delay para que el humano vea su jugada, pero se sienta inmediato
-                    setTimeout(() => getBotMove(gameId), 10);
+                    setTimeout(() => getBotMove(gameId), 50);
                 } else {
                     isBotTurn = false;
                     boardEl.classList.remove('thinking');
