@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Mi Ajedrez Estático</title>
+    <title>Ajedrez Completo</title>
     <style>
         * { box-sizing: border-box; }
         html, body { height: 100%; }
@@ -35,7 +35,7 @@
         .screen.active { display: flex; }
 
         h1 { font-size: 2rem; margin: 0 0 10px; letter-spacing: 1px; color: #fff; }
-        .subtitle { color: #888; margin-bottom: 30px; font-size: 1rem; }
+        .subtitle { color: #888; margin-bottom: 30px; font-size: 1rem; text-align: center; }
         .menu-btn {
             width: 100%;
             max-width: 300px;
@@ -54,6 +54,61 @@
         .menu-btn.primary { background: #4a7c59; color: #fff; }
         .menu-btn.primary:hover { background: #5a916c; }
 
+        /* --- ONLINE UI --- */
+        .online-box {
+            background: #2e2e2e;
+            padding: 20px;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 300px;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .online-code {
+            font-size: 1.5rem;
+            font-weight: bold;
+            letter-spacing: 2px;
+            color: #4a7c59;
+            background: #1e1e1e;
+            padding: 10px;
+            border-radius: 8px;
+            margin: 10px 0;
+            word-break: break-all;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #444;
+            background: #1e1e1e;
+            color: #fff;
+            text-align: center;
+            font-size: 1rem;
+            margin-bottom: 10px;
+        }
+        .wifi-bar {
+            display: flex;
+            gap: 3px;
+            justify-content: center;
+            align-items: flex-end;
+            height: 20px;
+            margin-top: 10px;
+        }
+        .wifi-bar .bar {
+            width: 5px;
+            background: #444;
+            border-radius: 2px;
+            transition: background 0.3s;
+        }
+        .wifi-bar .bar:nth-child(1) { height: 25%; }
+        .wifi-bar .bar:nth-child(2) { height: 50%; }
+        .wifi-bar .bar:nth-child(3) { height: 75%; }
+        .wifi-bar .bar:nth-child(4) { height: 100%; }
+        .wifi-bar.good .bar { background: #4a7c59; }
+        .wifi-bar.medium .bar:nth-child(-n+3) { background: #e6c34a; }
+        .wifi-bar.bad .bar:nth-child(1) { background: #8b2e2e; }
+
+        /* --- JUEGO --- */
         .game-header {
             display: flex;
             justify-content: space-between;
@@ -69,7 +124,6 @@
             border-radius: 8px;
             min-height: 1.4em;
             transition: background 0.25s ease;
-            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
             flex-grow: 1;
             text-align: center;
             margin-right: 10px;
@@ -105,41 +159,25 @@
         .dark  { background: #b58863; }
 
         .square::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            background: rgba(130, 151, 105, 0.7);
-            opacity: 0;
-            transition: opacity 0.12s ease;
-            pointer-events: none;
+            content: ""; position: absolute; inset: 0;
+            background: rgba(130, 151, 105, 0.7); opacity: 0; transition: opacity 0.12s ease; pointer-events: none;
         }
         .square.selected::before { opacity: 1; }
         .square.last-move::before { background: rgba(230, 195, 74, 0.5); opacity: 1; }
         .square.hint::before { background: rgba(0, 150, 255, 0.8); opacity: 1; }
 
         .square.legal-move::after {
-            content: "";
-            position: absolute;
-            width: 30%;
-            height: 30%;
-            background: rgba(0, 0, 0, 0.2);
-            border-radius: 50%;
-            transform: scale(0.6);
-            opacity: 0;
+            content: ""; position: absolute; width: 30%; height: 30%;
+            background: rgba(0, 0, 0, 0.2); border-radius: 50%;
+            transform: scale(0.6); opacity: 0;
             transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.12s ease;
             pointer-events: none;
         }
         .square.legal-move.active::after { transform: scale(1); opacity: 1; }
 
         .piece {
-            width: 90%;
-            height: 90%;
-            background-size: contain;
-            background-position: center;
-            background-repeat: no-repeat;
-            position: relative;
-            z-index: 2;
-            filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
+            width: 90%; height: 90%; background-size: contain; background-position: center; background-repeat: no-repeat;
+            position: relative; z-index: 2; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
         }
         .flying-piece {
             position: fixed; z-index: 999; pointer-events: none;
@@ -149,23 +187,10 @@
         }
         .flying-piece.capturing { opacity: 0; }
 
-        .controls {
-            display: flex;
-            gap: 10px;
-            margin-top: 15px;
-            width: 100%;
-            justify-content: center;
-        }
+        .controls { display: flex; gap: 10px; margin-top: 15px; width: 100%; justify-content: center; }
         .action-btn {
-            padding: 10px 20px;
-            border: none;
-            border-radius: 8px;
-            font-size: 0.9rem;
-            font-weight: bold;
-            cursor: pointer;
-            background: #2e2e2e;
-            color: #fff;
-            transition: transform 0.1s, background 0.2s;
+            padding: 10px 20px; border: none; border-radius: 8px; font-size: 0.9rem; font-weight: bold;
+            cursor: pointer; background: #2e2e2e; color: #fff; transition: transform 0.1s, background 0.2s;
         }
         .action-btn:active { transform: scale(0.96); }
         .action-btn.hint-btn { background: #0077b6; }
@@ -178,6 +203,7 @@
     </style>
 </head>
 <body>
+    <!-- PANTALLA DE MENÚ -->
     <div id="menu-screen" class="screen active">
         <h1>♟️ Mi Ajedrez</h1>
         <p class="subtitle">Selecciona un modo de juego</p>
@@ -186,11 +212,33 @@
         <button class="menu-btn" onclick="startGame('novice')">🟡 Vs Bot - Novato</button>
         <button class="menu-btn" onclick="startGame('expert')">🟠 Vs Bot - Experto</button>
         <button class="menu-btn" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo</button>
+        <button class="menu-btn" onclick="showOnlineMenu()">🌐 Jugar Online</button>
     </div>
 
+    <!-- PANTALLA ONLINE -->
+    <div id="online-screen" class="screen">
+        <h1>🌐 Online</h1>
+        <div class="online-box">
+            <p>Crea una sala o únete a una</p>
+            <button class="menu-btn primary" onclick="hostOnline()">Crear Sala</button>
+            <div id="host-info" style="display:none;">
+                <p style="margin-top:10px; font-size:0.8rem;">Pasa este código a tu amigo:</p>
+                <div class="online-code" id="my-code">...</div>
+            </div>
+            <hr style="border-color:#444; margin:15px 0;">
+            <input type="text" id="join-code" placeholder="Código de tu amigo">
+            <button class="menu-btn" onclick="joinOnline()">Unirse</button>
+        </div>
+        <button class="menu-btn back-btn" onclick="backToMenu()">Volver al Menú</button>
+    </div>
+
+    <!-- PANTALLA DE JUEGO -->
     <div id="game-screen" class="screen">
         <div class="game-header">
             <div id="status">Turno: Blancas</div>
+            <div class="wifi-bar" id="wifi-bar" style="display:none;">
+                <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+            </div>
         </div>
         <div id="board"></div>
         
@@ -202,6 +250,10 @@
         <div id="fen"></div>
     </div>
 
+    <!-- CARGAMOS LAS LIBRERÍAS -->
+    <script src="https://cdn.jsdelivr.net/npm/js-chess-engine@1.0.0/dist/js-chess-engine.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    
     <script type="module">
         import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm';
 
@@ -209,6 +261,7 @@
         let boardEl = document.getElementById('board');
         let statusEl = document.getElementById('status');
         let fenEl = document.getElementById('fen');
+        let wifiBarEl = document.getElementById('wifi-bar');
         
         const PIECE_URLS = {
             'p': 'https://lichess1.org/assets/piece/cburnett/bP.svg',
@@ -236,79 +289,55 @@
         let botColor = 'b';
         let isBotTurn = false;
         let gameId = 0; 
+        let isOnline = false;
+        let myColorOnline = 'w';
 
-        let botWorker = null;
-        let hintWorker = null;
-
-        function initWorkers() {
-            if (!botWorker) {
-                botWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
-                botWorker.postMessage('uci');
-            }
-            if (!hintWorker) {
-                hintWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
-                hintWorker.postMessage('uci');
-            }
-        }
-
-        // --- EL TRUCO PARA QUE EL BOT SEA INSTANTÁNEO ---
-        async function getBotMove(currentGameId) {
-            if (!botWorker) initWorkers();
+        // ==========================================
+        // LÓGICA DEL NUEVO MOTOR (js-chess-engine)
+        // ==========================================
+        function getBotMove(currentGameId) {
+            if (currentGameId !== gameId) return;
             
             isBotTurn = true;
             boardEl.classList.add('thinking');
             statusEl.textContent = 'El bot piensa...';
-
-            // 1. Obtenemos todas las jugadas legales como "Plan B" (Instantáneo)
-            const legalMoves = game.moves({ verbose: true });
-            if (legalMoves.length === 0) {
-                isBotTurn = false;
-                boardEl.classList.remove('thinking');
-                return;
-            }
-            const randomMove = legalMoves[Math.floor(Math.random() * legalMoves.length)];
-
-            // 2. Intentamos usar Stockfish, pero con un límite de 150ms. 
-            // Si no responde en ese tiempo, usamos la jugada aleatoria.
-            let timeMs = 150; 
-            if (gameMode === 'expert') timeMs = 300;
-            if (gameMode === 'competitive') timeMs = 500;
-
-            const bestMoveStr = await new Promise((resolve) => {
-                const timeout = setTimeout(() => {
-                    botWorker.removeEventListener('message', listener);
-                    resolve(null); // Timeout: usaremos la aleatoria
-                }, timeMs + 50); // Margen de 50ms extra
-
-                const listener = function(event) {
-                    const line = event.data;
-                    if (line.startsWith('bestmove')) {
-                        clearTimeout(timeout);
-                        botWorker.removeEventListener('message', listener);
-                        resolve(line.split(' ')[1]);
-                    }
-                };
+            
+            // Le damos un pequeño delay para que la UI se actualice antes de calcular
+            setTimeout(() => {
+                if (currentGameId !== gameId) return;
                 
-                botWorker.addEventListener('message', listener);
-                botWorker.postMessage(`position fen ${game.fen()}`);
-                botWorker.postMessage(`go movetime ${timeMs}`);
-            });
-
-            // Si el juego cambió mientras pensaba, cancelamos
-            if (currentGameId !== gameId) return;
-
-            // 3. Ejecutamos el movimiento (el de Stockfish si llegó, o el aleatorio)
-            let moveToMake = randomMove;
-            if (bestMoveStr && bestMoveStr !== '(none)') {
-                const from = bestMoveStr.substring(0, 2);
-                const to = bestMoveStr.substring(2, 4);
-                moveToMake = { from, to };
-            }
-
-            await makeMove(moveToMake.from, moveToMake.to);
+                // Niveles de 1 a 4
+                let level = 1;
+                if (gameMode === 'beginner') level = 1;
+                if (gameMode === 'novice') level = 2;
+                if (gameMode === 'expert') level = 3;
+                if (gameMode === 'competitive') level = 4;
+                
+                try {
+                    // El motor devuelve algo como {"e2": "e4"}
+                    const bestMoveObj = jsChessEngine.getBestMove(game.fen(), level);
+                    const from = Object.keys(bestMoveObj)[0];
+                    const to = bestMoveObj[from];
+                    
+                    if (from && to) {
+                        makeMove(from, to);
+                    } else {
+                        throw new Error("Sin movimientos");
+                    }
+                } catch (e) {
+                    // Fallback: Si falla el motor, movimiento aleatorio
+                    const moves = game.moves({ verbose: true });
+                    if (moves.length > 0) {
+                        const r = moves[Math.floor(Math.random() * moves.length)];
+                        makeMove(r.from, r.to);
+                    }
+                }
+            }, 50);
         }
 
-        // --- AUDIO ---
+        // ==========================================
+        // AUDIO
+        // ==========================================
         let audioCtx = null;
         function getAudio() {
             if (!audioCtx) {
@@ -344,7 +373,9 @@
             }
         };
 
-        // --- LÓGICA DEL TABLERO ---
+        // ==========================================
+        // LÓGICA DEL TABLERO (RENDER)
+        // ==========================================
         const idFromRC = (r, c) => `${String.fromCharCode(97 + c)}${8 - r}`;
 
         function buildBoard() {
@@ -401,9 +432,7 @@
                     pieceEls.set(id, el);
                 }
                 const bgUrl = `url('${PIECE_URLS[symbolKey]}')`;
-                if (el.style.backgroundImage !== bgUrl) {
-                    el.style.backgroundImage = bgUrl;
-                }
+                if (el.style.backgroundImage !== bgUrl) el.style.backgroundImage = bgUrl;
             }
 
             for (const [id, el] of squareEls) {
@@ -461,10 +490,13 @@
             });
         }
 
-        // --- CONTROL DE LA PARTIDA ---
+        // ==========================================
+        // CONTROL DE LA PARTIDA
+        // ==========================================
         window.startGame = function(mode) {
             gameId++; 
             gameMode = mode;
+            isOnline = false;
             game.reset();
             selected = null;
             legalTargets.clear();
@@ -472,82 +504,70 @@
             isBotTurn = false;
             animating = false;
             boardEl.classList.remove('thinking');
+            wifiBarEl.style.display = 'none';
+            
             document.getElementById('menu-screen').classList.remove('active');
+            document.getElementById('online-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
             buildBoard();
-            
-            if (gameMode !== '2p') {
-                initWorkers();
-            }
+        };
+
+        window.showOnlineMenu = function() {
+            document.getElementById('menu-screen').classList.remove('active');
+            document.getElementById('online-screen').classList.add('active');
+            document.getElementById('host-info').style.display = 'none';
+            document.getElementById('join-code').value = '';
+        };
+
+        window.backToMenu = function() {
+            gameId++;
+            if (peer) { peer.destroy(); peer = null; }
+            document.getElementById('game-screen').classList.remove('active');
+            document.getElementById('online-screen').classList.remove('active');
+            document.getElementById('menu-screen').classList.add('active');
+            wifiBarEl.style.display = 'none';
         };
 
         document.getElementById('back-btn').addEventListener('click', () => {
             gameId++; 
+            if (peer) { peer.destroy(); peer = null; }
             document.getElementById('game-screen').classList.remove('active');
             document.getElementById('menu-screen').classList.add('active');
             isBotTurn = false;
             boardEl.classList.remove('thinking');
+            wifiBarEl.style.display = 'none';
         });
 
         document.getElementById('reset-btn').addEventListener('click', () => {
             if (animating) return;
-            window.startGame(gameMode);
+            startGame(gameMode);
         });
 
-        document.getElementById('hint-btn').addEventListener('click', async () => {
+        document.getElementById('hint-btn').addEventListener('click', () => {
             if (game.isGameOver() || isBotTurn || animating) return;
             
-            if (!hintWorker) initWorkers();
-            
             statusEl.textContent = 'Buscando pista...';
-            
-            // Usamos el mismo sistema de tiempo límite para la pista
-            const bestMoveStr = await new Promise((resolve) => {
-                const timeout = setTimeout(() => {
-                    hintWorker.removeEventListener('message', listener);
-                    resolve(null);
-                }, 400); 
-
-                const listener = function(event) {
-                    const line = event.data;
-                    if (line.startsWith('bestmove')) {
-                        clearTimeout(timeout);
-                        hintWorker.removeEventListener('message', listener);
-                        resolve(line.split(' ')[1]);
-                    }
-                };
-                
-                hintWorker.addEventListener('message', listener);
-                hintWorker.postMessage(`position fen ${game.fen()}`);
-                hintWorker.postMessage(`go movetime 300`);
-            });
-
-            // Si falló el motor, elegimos una al azar para mostrar
-            let finalMove = bestMoveStr;
-            if (!finalMove || finalMove === '(none)') {
-                const moves = game.moves({ verbose: true });
-                if (moves.length > 0) {
-                    const r = moves[Math.floor(Math.random() * moves.length)];
-                    finalMove = r.from + r.to;
+            setTimeout(() => {
+                try {
+                    const bestMoveObj = jsChessEngine.getBestMove(game.fen(), 3);
+                    const fromSq = Object.keys(bestMoveObj)[0];
+                    const toSq = bestMoveObj[fromSq];
+                    
+                    squareEls.get(fromSq)?.classList.add('hint');
+                    squareEls.get(toSq)?.classList.add('hint');
+                    
+                    setTimeout(() => {
+                        squareEls.get(fromSq)?.classList.remove('hint');
+                        squareEls.get(toSq)?.classList.remove('hint');
+                    }, 2000);
+                } catch(e) {
+                    console.log(e);
                 }
-            }
-
-            if (finalMove && finalMove !== '(none)') {
-                const fromSq = finalMove.substring(0, 2);
-                const toSq = finalMove.substring(2, 4);
-                
-                squareEls.get(fromSq)?.classList.add('hint');
-                squareEls.get(toSq)?.classList.add('hint');
-                
-                setTimeout(() => {
-                    squareEls.get(fromSq)?.classList.remove('hint');
-                    squareEls.get(toSq)?.classList.remove('hint');
-                }, 2000);
-            }
-            updateStatus();
+                updateStatus();
+            }, 50);
         });
 
-        async function makeMove(from, to) {
+        async function makeMove(from, to, isRemote = false) {
             if (animating) return;
             
             const targetPiece = game.get(to);
@@ -583,9 +603,13 @@
                 animating = false;
                 scheduleRender();
 
-                // Turno del bot
-                if (gameMode !== '2p' && !game.isGameOver() && game.turn() === botColor) {
-                    // Al reducir el delay a 50ms, el bot siente que responde inmediatamente
+                // Si es online y es nuestro movimiento, se lo enviamos al rival
+                if (isOnline && !isRemote && conn) {
+                    conn.send({ type: 'move', from, to });
+                }
+
+                // Si es contra el bot, que piense
+                if (gameMode !== '2p' && !isOnline && !game.isGameOver() && game.turn() === botColor) {
                     setTimeout(() => getBotMove(gameId), 50);
                 } else {
                     isBotTurn = false;
@@ -597,13 +621,27 @@
 
         async function onSquareClick(square) {
             if (animating || isBotTurn) return;
-            if (gameMode !== '2p' && game.turn() === botColor) return;
+            if (gameMode !== '2p' && !isOnline && game.turn() === botColor) return;
+            if (isOnline && game.turn() !== myColorOnline) return;
 
+            // ¡CAMBIO AQUÍ! Si ya hay una pieza seleccionada...
             if (selected) {
+                const clickedPiece = game.get(square);
+                
+                // Si tocas otra pieza de tu mismo color, simplemente cambias la selección
+                if (clickedPiece && clickedPiece.color === game.turn()) {
+                    selected = square;
+                    legalTargets = new Set(game.moves({ square, verbose: true }).map(m => m.to));
+                    scheduleRender();
+                    return;
+                }
+
+                // Si no, intentas mover
                 await makeMove(selected, square);
                 return;
             }
 
+            // Seleccionar pieza
             const piece = game.get(square);
             if (piece && piece.color === game.turn()) {
                 selected = square;
@@ -630,13 +668,105 @@
                 if (isBotTurn) {
                     statusEl.textContent = 'El bot piensa...';
                 } else {
-                    statusEl.textContent = `Turno: ${game.turn() === 'w' ? 'Blancas' : 'Negras'}`;
+                    let text = `Turno: ${game.turn() === 'w' ? 'Blancas' : 'Negras'}`;
+                    if (isOnline) text += (game.turn() === myColorOnline ? ' (Tú)' : ' (Rival)');
+                    statusEl.textContent = text;
                     if (game.inCheck()) {
                         statusEl.textContent += ' (¡Jaque!)';
                         statusEl.classList.add('check');
                     }
                 }
             }
+        }
+
+        // ==========================================
+        // LÓGICA ONLINE (PeerJS + WiFi Bar)
+        // ==========================================
+        let peer = null;
+        let conn = null;
+        let pingInterval = null;
+
+        window.hostOnline = function() {
+            if (peer) peer.destroy();
+            peer = new Peer();
+            
+            peer.on('open', (id) => {
+                document.getElementById('my-code').textContent = id;
+                document.getElementById('host-info').style.display = 'block';
+            });
+
+            peer.on('connection', (connection) => {
+                conn = connection;
+                setupConnection();
+                myColorOnline = 'w'; // El que crea la sala juega con blancas
+                startOnlineGame();
+            });
+        };
+
+        window.joinOnline = function() {
+            const code = document.getElementById('join-code').value.trim();
+            if (!code) return alert("Ingresa un código válido");
+            
+            if (peer) peer.destroy();
+            peer = new Peer();
+            
+            peer.on('open', () => {
+                conn = peer.connect(code);
+                setupConnection();
+                myColorOnline = 'b'; // El que se une juega con negras
+                startOnlineGame();
+            });
+        };
+
+        function setupConnection() {
+            conn.on('open', () => {
+                // Iniciar medición de señal (WiFi Bar)
+                wifiBarEl.style.display = 'flex';
+                updateWifiBar('good'); // Estado inicial
+                
+                pingInterval = setInterval(() => {
+                    if (conn && conn.open) conn.send({ type: 'ping', time: Date.now() });
+                }, 2000);
+            });
+
+            conn.on('data', (data) => {
+                if (data.type === 'move') {
+                    makeMove(data.from, data.to, true);
+                } else if (data.type === 'ping') {
+                    conn.send({ type: 'pong', time: data.time });
+                } else if (data.type === 'pong') {
+                    const latency = Date.now() - data.time;
+                    if (latency < 100) updateWifiBar('good');
+                    else if (latency < 300) updateWifiBar('medium');
+                    else updateWifiBar('bad');
+                }
+            });
+
+            conn.on('close', () => {
+                alert("El rival se ha desconectado");
+                backToMenu();
+            });
+        }
+
+        function updateWifiBar(status) {
+            wifiBarEl.className = `wifi-bar ${status}`;
+        }
+
+        function startOnlineGame() {
+            gameId++;
+            gameMode = 'online';
+            isOnline = true;
+            game.reset();
+            selected = null;
+            legalTargets.clear();
+            lastMove = null;
+            isBotTurn = false;
+            animating = false;
+            
+            document.getElementById('menu-screen').classList.remove('active');
+            document.getElementById('online-screen').classList.remove('active');
+            document.getElementById('game-screen').classList.add('active');
+            buildBoard();
         }
 
         // Iniciar
