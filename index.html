@@ -240,7 +240,7 @@
         <button class="menu-btn primary" onclick="startGame('2p')">👥 2 Jugadores (Local)</button>
         <button class="menu-btn" onclick="startGame('beginner')">🟢 Vs Bot - Principiante</button>
         <button class="menu-btn" onclick="startGame('novice')">🟡 Vs Bot - Novato</button>
-        <button class="menu-btn" onclick="startGame('expert')">🟠 Vs Bot - Experto (Muy Difícil)</button>
+        <button class="menu-btn" onclick="startGame('expert')">🟠 Vs Bot - Experto (Difícil)</button>
         <button class="menu-btn" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo (Casi Imposible)</button>
         <button class="menu-btn" onclick="showOnlineMenu()">🌐 Jugar Online</button>
     </div>
@@ -297,6 +297,7 @@
     </div>
 
     <!-- CARGAMOS LIBRERÍAS -->
+    <script src="https://cdn.jsdelivr.net/npm/js-chess-engine@1.0.0/dist/js-chess-engine.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     
     <script type="module">
@@ -338,56 +339,6 @@
         let gameId = 0; 
         let isOnline = false;
         let myColorOnline = 'w';
-
-        // ==========================================
-        // MOTOR STOCKFISH (Web Worker)
-        // ==========================================
-        let botWorker = null;
-
-        function initStockfish() {
-            if (botWorker) return;
-            botWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
-            botWorker.postMessage('uci');
-        }
-
-        function getBotMove(currentGameId) {
-            if (currentGameId !== gameId) return;
-            if (!botWorker) initStockfish();
-            
-            isBotTurn = true;
-            boardEl.classList.add('thinking');
-            statusEl.textContent = 'El bot piensa...';
-            
-            // AHORA USAMOS TIEMPO EN VEZ DE PROFUNDIDAD
-            // Esto garantiza que el bot NUNCA tarde más del tiempo estipulado.
-            let timeMs = 50;
-            if (gameMode === 'beginner') timeMs = 50;
-            if (gameMode === 'novice') timeMs = 200;
-            if (gameMode === 'expert') timeMs = 800;    // Menos de 1 segundo
-            if (gameMode === 'competitive') timeMs = 1500; // 1.5 segundos
-
-            const listener = function(event) {
-                const line = event.data;
-                if (line.startsWith('bestmove')) {
-                    botWorker.removeEventListener('message', listener);
-                    
-                    if (currentGameId !== gameId) return;
-                    
-                    const bestMove = line.split(' ')[1];
-                    if (bestMove && bestMove !== '(none)') {
-                        makeMove(bestMove.substring(0, 2), bestMove.substring(2, 4));
-                    } else {
-                        isBotTurn = false;
-                        boardEl.classList.remove('thinking');
-                        scheduleRender();
-                    }
-                }
-            };
-            botWorker.addEventListener('message', listener);
-            
-            botWorker.postMessage(`position fen ${game.fen()}`);
-            botWorker.postMessage(`go movetime ${timeMs}`);
-        }
 
         // ==========================================
         // AUDIO
@@ -545,6 +496,86 @@
         }
 
         // ==========================================
+        // BOT INTELIGENTE (js-chess-engine con Refuerzos)
+        // ==========================================
+        
+        // Aperturas profesionales para que el bot empiece con fuerza y rápido
+        const OPENING_BOOK = {
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1': ['e2e4', 'd2d4', 'c2c4'], // Blancas (si jugara primero)
+            'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1': ['e7e5', 'c7c5', 'e7e6', 'c7c6'], // Defensa contra e4
+            'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1': ['d7d5', 'g8f6', 'e7e6'], // Defensa contra d4
+            'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2': ['g1f3', 'f1c4', 'b1c3'], // Apertura Italiana
+            'rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3': ['e4d5', 'b1c3', 'g1f3'], // Gambito de Dama
+        };
+
+        function getBotMove(currentGameId) {
+            if (currentGameId !== gameId) return;
+            
+            isBotTurn = true;
+            boardEl.classList.add('thinking');
+            statusEl.textContent = 'El bot piensa...';
+            
+            // Le damos 10ms para que la pantalla se actualice antes de que el motor se bloquee
+            setTimeout(() => {
+                if (currentGameId !== gameId) return;
+                
+                const fen = game.fen();
+                let moveToMake = null;
+
+                // 1. ¿Estamos en una apertura conocida? (Respuesta instantánea)
+                if (OPENING_BOOK[fen]) {
+                    const options = OPENING_BOOK[fen];
+                    // Elegimos una apertura al azar para variar
+                    moveToMake = options[Math.floor(Math.random() * options.length)];
+                } 
+                
+                // 2. Si no hay apertura, usamos el motor (js-chess-engine)
+                if (!moveToMake) {
+                    let level = 1;
+                    if (gameMode === 'beginner') level = 1;
+                    if (gameMode === 'novice') level = 2;
+                    if (gameMode === 'expert') level = 3;
+                    if (gameMode === 'competitive') level = 4;
+                    
+                    try {
+                        const bestMoveObj = jsChessEngine.getBestMove(fen, level);
+                        const from = Object.keys(bestMoveObj)[0];
+                        const to = bestMoveObj[from];
+                        if (from && to) moveToMake = from + to;
+                    } catch (e) {
+                        console.log("Motor falló, buscando alternativa");
+                    }
+                }
+
+                // 3. Si el motor tarda demasiado o falla, hacemos una "jugada táctica rápida"
+                if (!moveToMake) {
+                    const moves = game.moves({ verbose: true });
+                    if (moves.length > 0) {
+                        // Priorizamos capturas o jaques para que sea difícil
+                        const captures = moves.filter(m => m.captured);
+                        const checks = moves.filter(m => m.san.includes('+'));
+                        
+                        let chosen;
+                        if (checks.length > 0) chosen = checks[Math.floor(Math.random() * checks.length)];
+                        else if (captures.length > 0) chosen = captures[Math.floor(Math.random() * captures.length)];
+                        else chosen = moves[Math.floor(Math.random() * moves.length)];
+                        
+                        moveToMake = chosen.from + chosen.to;
+                    }
+                }
+
+                // Ejecutamos el movimiento
+                if (moveToMake) {
+                    makeMove(moveToMake.substring(0, 2), moveToMake.substring(2, 4));
+                } else {
+                    isBotTurn = false;
+                    boardEl.classList.remove('thinking');
+                    scheduleRender();
+                }
+            }, 10); // 10ms es prácticamente instantáneo al ojo humano
+        }
+
+        // ==========================================
         // CONTROL DE LA PARTIDA
         // ==========================================
         window.startGame = function(mode) {
@@ -567,10 +598,6 @@
             document.getElementById('online-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
             buildBoard();
-
-            if (gameMode !== '2p') {
-                initStockfish();
-            }
         };
 
         window.showOnlineMenu = function() {
@@ -665,8 +692,10 @@
                     conn.send({ type: 'move', from, to });
                 }
 
+                // Turno del bot
                 if (gameMode !== '2p' && !isOnline && !game.isGameOver() && game.turn() === botColor) {
-                    setTimeout(() => getBotMove(gameId), 50);
+                    // 10 milisegundos de delay para que el humano vea su jugada, pero se sienta inmediato
+                    setTimeout(() => getBotMove(gameId), 10);
                 } else {
                     isBotTurn = false;
                     boardEl.classList.remove('thinking');
