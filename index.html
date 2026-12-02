@@ -240,8 +240,8 @@
         <button class="menu-btn primary" onclick="startGame('2p')">👥 2 Jugadores (Local)</button>
         <button class="menu-btn" onclick="startGame('beginner')">🟢 Vs Bot - Principiante</button>
         <button class="menu-btn" onclick="startGame('novice')">🟡 Vs Bot - Novato</button>
-        <button class="menu-btn" onclick="startGame('expert')">🟠 Vs Bot - Experto</button>
-        <button class="menu-btn" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo</button>
+        <button class="menu-btn" onclick="startGame('expert')">🟠 Vs Bot - Experto (Muy Difícil)</button>
+        <button class="menu-btn" onclick="startGame('competitive')">🔴 Vs Bot - Competitivo (Casi Imposible)</button>
         <button class="menu-btn" onclick="showOnlineMenu()">🌐 Jugar Online</button>
     </div>
 
@@ -297,7 +297,6 @@
     </div>
 
     <!-- CARGAMOS LIBRERÍAS -->
-    <script src="https://cdn.jsdelivr.net/npm/js-chess-engine@1.0.0/dist/js-chess-engine.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     
     <script type="module">
@@ -339,6 +338,56 @@
         let gameId = 0; 
         let isOnline = false;
         let myColorOnline = 'w';
+
+        // ==========================================
+        // MOTOR STOCKFISH (Web Worker)
+        // ==========================================
+        let botWorker = null;
+
+        function initStockfish() {
+            if (botWorker) return;
+            botWorker = new Worker('https://cdn.jsdelivr.net/npm/stockfish@10.0.2/src/stockfish.js');
+            botWorker.postMessage('uci');
+        }
+
+        function getBotMove(currentGameId) {
+            if (currentGameId !== gameId) return;
+            if (!botWorker) initStockfish();
+            
+            isBotTurn = true;
+            boardEl.classList.add('thinking');
+            statusEl.textContent = 'El bot piensa...';
+            
+            // Profundidad: Experto (15), Competitivo (18)
+            let depth = 1;
+            if (gameMode === 'beginner') depth = 1;
+            if (gameMode === 'novice') depth = 3;
+            if (gameMode === 'expert') depth = 15; 
+            if (gameMode === 'competitive') depth = 18;
+
+            // Escuchamos la respuesta del motor
+            const listener = function(event) {
+                const line = event.data;
+                if (line.startsWith('bestmove')) {
+                    botWorker.removeEventListener('message', listener);
+                    
+                    if (currentGameId !== gameId) return;
+                    
+                    const bestMove = line.split(' ')[1];
+                    if (bestMove && bestMove !== '(none)') {
+                        makeMove(bestMove.substring(0, 2), bestMove.substring(2, 4));
+                    } else {
+                        isBotTurn = false;
+                        boardEl.classList.remove('thinking');
+                        scheduleRender();
+                    }
+                }
+            };
+            botWorker.addEventListener('message', listener);
+            
+            botWorker.postMessage(`position fen ${game.fen()}`);
+            botWorker.postMessage(`go depth ${depth}`);
+        }
 
         // ==========================================
         // AUDIO
@@ -496,41 +545,6 @@
         }
 
         // ==========================================
-        // BOT (js-chess-engine)
-        // ==========================================
-        function getBotMove(currentGameId) {
-            if (currentGameId !== gameId) return;
-            
-            isBotTurn = true;
-            boardEl.classList.add('thinking');
-            statusEl.textContent = 'El bot piensa...';
-            
-            setTimeout(() => {
-                if (currentGameId !== gameId) return;
-                
-                let level = 1;
-                if (gameMode === 'beginner') level = 1;
-                if (gameMode === 'novice') level = 2;
-                if (gameMode === 'expert') level = 3;
-                if (gameMode === 'competitive') level = 4;
-                
-                try {
-                    const bestMoveObj = jsChessEngine.getBestMove(game.fen(), level);
-                    const from = Object.keys(bestMoveObj)[0];
-                    const to = bestMoveObj[from];
-                    if (from && to) makeMove(from, to);
-                } catch (e) {
-                    // Fallback
-                    const moves = game.moves({ verbose: true });
-                    if (moves.length > 0) {
-                        const r = moves[Math.floor(Math.random() * moves.length)];
-                        makeMove(r.from, r.to);
-                    }
-                }
-            }, 50);
-        }
-
-        // ==========================================
         // CONTROL DE LA PARTIDA
         // ==========================================
         window.startGame = function(mode) {
@@ -545,7 +559,6 @@
             animating = false;
             boardEl.classList.remove('thinking');
             
-            // UI de botones
             wifiBarEl.style.display = 'none';
             hintBtn.style.display = 'block';
             chatBtn.style.display = 'none';
@@ -554,6 +567,10 @@
             document.getElementById('online-screen').classList.remove('active');
             document.getElementById('game-screen').classList.add('active');
             buildBoard();
+
+            if (gameMode !== '2p') {
+                initStockfish();
+            }
         };
 
         window.showOnlineMenu = function() {
@@ -591,15 +608,13 @@
             startGame(gameMode);
         });
 
-        // PISTA ARREGLADA (Usa chess.js para asegurar que siempre haya un movimiento legal)
+        // PISTA ARREGLADA
         hintBtn.addEventListener('click', () => {
             if (game.isGameOver() || isBotTurn || animating) return;
             
             const moves = game.moves({ verbose: true });
             if (moves.length > 0) {
-                // Elegimos una jugada al azar de las disponibles
                 const randomMove = moves[Math.floor(Math.random() * moves.length)];
-                
                 squareEls.get(randomMove.from)?.classList.add('hint');
                 squareEls.get(randomMove.to)?.classList.add('hint');
                 
@@ -665,7 +680,6 @@
             if (gameMode !== '2p' && !isOnline && game.turn() === botColor) return;
             if (isOnline && game.turn() !== myColorOnline) return;
 
-            // Cambiar de pieza si tocas otra de tu mismo color
             if (selected) {
                 const clickedPiece = game.get(square);
                 if (clickedPiece && clickedPiece.color === game.turn()) {
@@ -772,7 +786,6 @@
                     else updateWifiBar('bad');
                 } else if (data.type === 'chat') {
                     addChatMessage(data.text, 'them');
-                    // Reproducir un sonido de notificación
                     playTone({ freq: 600, dur: 0.1, type: 'sine', vol: 0.1 });
                 }
             });
@@ -798,7 +811,6 @@
             isBotTurn = false;
             animating = false;
             
-            // Cambiar botones para modo online
             hintBtn.style.display = 'none';
             chatBtn.style.display = 'block';
             document.getElementById('chat-messages').innerHTML = '';
@@ -829,10 +841,8 @@
             const text = chatInput.value.trim();
             if (!text) return;
             
-            // Mostrar mi mensaje
             addChatMessage(text, 'me');
             
-            // Enviar por red
             if (conn && conn.open) {
                 conn.send({ type: 'chat', text: text });
             }
